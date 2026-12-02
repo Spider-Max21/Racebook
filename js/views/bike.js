@@ -28,6 +28,8 @@ import {jumpOk, typoPlan, checkPlan, openFix, renderMeter, meterPlaceholder, sav
 import {CATS, WORK, WORK_BY, catName, searchWork, ivProposal, workEntry, workLabel, customId, isCustom} from '../work.js';
 import {checkListOf, deriveBike, cmpEv, CHECK_MAX, partFor, partNeedsCheck, fmtPrice, MAX_HIST} from '../domain.js';
 import * as drafts from '../drafts.js';
+import * as sh from './serviceheft.js';
+import {isCar, REG_KEYS, SUPPLIES, CAR_WORK, CAR_GROUPS, MAX_LOG_DOCS, MAX_LOG_PARTS, MAX_SVC_NO, BY_MAX, svcName} from '../vehicle.js';
 
 /* ---------- Speichern mit Meldung ---------- */
 const UNCLEAR_MSG = 'Unklar, ob gespeichert wurde. Versuch es gleich nochmal, dabei entsteht nichts doppelt.';
@@ -291,6 +293,7 @@ export function closeDraft(k){
   else if (k === 'rcptForm') beleg.close();
   else if (k === 'histForm') teile.close();   /* ab 1.7.0: Teilehistorie */
   else if (k === 'accForm') zub.close();   /* ab 1.8.0: Zubehör */
+  else if (k === 'evForm') sh.resetEvent();   /* ab 1.17.0: besonderer Eintrag */
   else if (k === 'partForm') { const wasEdit = !!$('#partForm').dataset.part; if (wasEdit) { const d = $('#partFormBox'); if (d) d.open = false; }   /* ab 1.7.1: Bearbeiten/Auffüllen beendet → Formular zu */
     stock.dropCap(); stock.dropImg(); S.fill = null; $('#pName').value = ''; $('#pQty').value = '1'; $('#pMin').value = '1'; stock.fillExtra(null); stock.fillPrice(null); stock.clearMarks(); partEditMode(null); renderPartBike(); stock.renderBikePick([]); }
   else if (k === 'addBikeForm') { S.adding = false; dropAddPhoto(); const el = $('#addBike'); if (el) el.innerHTML = ''; }
@@ -302,6 +305,8 @@ export function closeDraft(k){
 const DRAFT_OF = {hoursForm: 'hours', doneForm: 'done', logForm: 'log', rideForm: 'ride', setupForm: 'setup', partForm: 'part', meterForm: 'meter', addBikeForm: 'add', defectForm: 'defect', defDoneForm: 'defDone'};
 function resetLogState(){
   S.logTasks = new Set(); S.logWork = []; S.logIvMan = {}; S.logIvAuto = new Set(); S.logOrig = ''; S.logOpen = []; S.logEdit = null; S.logEditPrev = null;
+  S.logParts = []; S.logDocs = [];   /* ab 1.17.0: verwendete Lagerartikel, Belege (beim Bearbeiten die gespeicherten) */
+  const m = $('#lMore'); if (m) m.open = false;
 }
 
 /* Stand-Formular: Hinweis auf eine Korrektur und „Tippfehler berichtigen“ zurücksetzen */
@@ -487,20 +492,24 @@ function addBikeHTML(){
   /* Marken alphabetisch, keine vorausgewählt */
   const opts = '<option value="" selected disabled>Marke wählen</option>' + BRAND_LIST.map(b => '<option value="' + esc(b.n) + '">' + esc(b.n) + '</option>').join('');
   const tpl = Object.keys(TEMPLATES).map(k => '<option value="' + k + '">' + esc(TEMPLATES[k].label) + '</option>').join('');
-  return '<div class="card"><div class="card-h"><h2>Motorrad hinzufügen</h2>' + (bikeList().length ? '<button class="link" type="button" id="addCancel">Abbrechen</button>' : '') + '</div>'
+  /* ab 1.17.0 (Issue #34): Motorrad oder Auto. Ein Auto zählt in Kilometern, hat keine Wartungsvorlage und keinen Markenkatalog */
+  return '<div class="card"><div class="card-h"><h2>Fahrzeug hinzufügen</h2>' + (bikeList().length ? '<button class="link" type="button" id="addCancel">Abbrechen</button>' : '') + '</div>'
     + '<form id="addBikeForm" class="grid" novalidate>'
-    + '<div class="f"><label for="abBrand">Marke</label><select id="abBrand">' + opts + '</select></div>'
+    + '<fieldset class="f full plainset kind-pick"><legend class="lbl">Fahrzeugtyp</legend><div class="seg"><label><input type="radio" name="abKind" value="bike" checked><span>Motorrad</span></label><label><input type="radio" name="abKind" value="car"><span>Auto</span></label></div></fieldset>'
+    + '<div class="f" id="abBrandWrap"><label for="abBrand">Marke</label><select id="abBrand">' + opts + '</select></div>'
+    + '<div class="f" id="abBrandCarWrap" hidden><label for="abBrandCar">Marke</label><input id="abBrandCar" maxlength="60" autocomplete="off" placeholder="z. B. Volkswagen"></div>'
     + '<div class="f"><label for="abColor">Farbe</label><input type="color" id="abColor" value="#4F6D7A"></div>'
     + '<div class="f full" id="abBrandOtherWrap" hidden><label for="abBrandOther">Markenname</label><input id="abBrandOther" autocomplete="off" placeholder="z. B. Rieju"></div>'
     + '<div class="f"><label for="abModel">Modell</label><input id="abModel" list="abModels" autocomplete="off" placeholder="tippen oder wählen"><datalist id="abModels"></datalist></div>'
     + '<div class="f"><label for="abYear">Baujahr</label><input id="abYear" inputmode="numeric" autocomplete="off"></div>'
     + '<div class="f full"><label for="abNick">Spitzname (optional)</label><input id="abNick" maxlength="40" autocomplete="off" placeholder="z. B. Die Orange"></div>'
     + vinFieldHTML('abVin', '')
-    + '<div class="f full"><label for="abTpl">Wartungspunkte vorbelegen</label><select id="abTpl">' + tpl + '</select></div>'
-    + '<div class="f full"><label for="abUnit">Zählt nach</label><select id="abUnit"><option value="h">Betriebsstunden</option><option value="km">Kilometern</option></select></div>'
+    + '<div class="f full" id="abTplWrap"><label for="abTpl">Wartungspunkte vorbelegen</label><select id="abTpl">' + tpl + '</select></div>'
+    + '<div class="f full" id="abUnitWrap"><label for="abUnit">Zählt nach</label><select id="abUnit"><option value="h">Betriebsstunden</option><option value="km">Kilometern</option></select></div>'
+    + '<p class="hint full" id="abCarHint" hidden>Ein Auto zählt in Kilometern. Wartungsintervalle, Fahrten, Setup und „Vor der Fahrt“ gibt es nur bei Motorrädern; Arbeiten trägst du in der Historie ein.</p>'
     + '<div class="f full"><span class="lbl" id="abPhotoLbl">Foto (optional)</span><div class="photo-pick" id="abPhotoBox">' + addPhotoInner() + '</div></div>'
-    + '<p class="hint full">Die Vorlagen sind Richtwerte, keine Herstellerangaben. Du kannst alles später unter Wartung → Intervalle verwalten anpassen.</p>'
-    + '<div class="f full"><button class="btn primary" type="submit">Motorrad anlegen</button></div></form></div>';
+    + '<p class="hint full" id="abTplHint">Die Vorlagen sind Richtwerte, keine Herstellerangaben. Du kannst alles später unter Wartung → Intervalle verwalten anpassen.</p>'
+    + '<div class="f full"><button class="btn primary" type="submit" id="abSave">Motorrad anlegen</button></div></form></div>';
 }
 /* ---------- Fahrgestellnummer (ab 1.15.0, Issue #7) ----------
    Optionales Feld in den Stammdaten. Frei mit Hinweis: Leerzeichen werden beim Speichern entfernt, Buchstaben groß geschrieben;
@@ -562,8 +571,8 @@ export function renderStatus(){
   const lines = [];
   if (cur == null) lines.push('<p>Tipp aufs Schild und trag deinen aktuellen Stand ein.</p>');
   if (next) lines.push('<p class="hint">Als Nächstes</p><p><b>' + esc(next.it.name) + '</b>: ' + esc(pillText(b, next.st)) + '</p>');
-  else if (cur != null) lines.push('<p class="hint">Tipp unten bei einem Wartungspunkt auf „Erledigt“ und trag ein, wann du ihn zuletzt gemacht hast.</p>');
-  if (last) lines.push('<p class="hint">Letzte Wartung ' + fmtDate(last.date) + ': ' + esc((Array.isArray(last.work) && last.work.length ? last.work.map(w => w.name).concat(last.extra ? [last.extra] : []) : [].concat(last.taskNames || [], last.extra ? [last.extra] : [])).join(', ') || 'Eintrag') + '</p>');
+  else if (cur != null && !isCar(b)) lines.push('<p class="hint">Tipp unten bei einem Wartungspunkt auf „Erledigt“ und trag ein, wann du ihn zuletzt gemacht hast.</p>');
+  if (last) lines.push('<p class="hint">' + (isCar(b) ? 'Letzter Service' : 'Letzte Wartung') + ' ' + fmtDate(last.date) + ': ' + esc((Array.isArray(last.work) && last.work.length ? last.work.map(w => w.name).concat(last.extra ? [last.extra] : []) : [].concat(last.taskNames || [], last.extra ? [last.extra] : [])).join(', ') || 'Eintrag') + '</p>');
   $('#heroMeta').innerHTML = lines.join('');
 
   $('#itemList').innerHTML = (b.items || []).length ? sortedItems(b).map(({it, st}) => {
@@ -597,6 +606,7 @@ export function renderStatus(){
   $('#statusDefCount').textContent = defs.length ? defs.length + ' offen' : '';
   $('#mountSum').innerHTML = teile.cellsHTML(b, 'status', runtime);   /* ab 1.7.0: antippbar (Teilehistorie) */
   renderChecklist(b);
+  sh.renderOverview(b);   /* ab 1.17.0 (Issue #34): Fahrzeug, HU, Betriebsmittel; Motorrad-Karten bei Autos ausgeblendet */
   hydrate($('#v-status'));
 }
 export const prioRank = d => ({high: 0, mid: 1, low: 2})[d.priority] ?? 1;
@@ -703,9 +713,11 @@ async function saveCheckEdit(){
 /* ---------- Logbuch-Formular: Tätigkeiten und betroffene Intervalle (ab 1.2.0) ----------
    S.logWork = gewählte Tätigkeiten, S.logTasks = gewählte Intervalle. Vorschläge (ivProposal) wählen ein Intervall nur vor,
    wenn die Tätigkeiten es vollständig abdecken; was der Nutzer selbst an- oder abwählt (S.logIvMan), bleibt so. */
+/* ab 1.17.0 (Issue #34): „Nein“ (no) und nicht gewählte Tätigkeiten wirken nie auf Wartungsintervalle */
+const jaWork = () => (S.logWork || []).filter(w => !w.no);
 export function renderLogTasks(){
   const b = curBike(); if (!b) return;
-  const prop = ivProposal(b, S.logWork || [], []), why = {};
+  const prop = ivProposal(b, jaWork(), []), why = {};
   prop.forEach(p => { why[p.item] = p; });
   $('#lTasks').innerHTML = (b.items || []).map(it => '<button type="button" class="chip' + (why[it.id] ? ' proposed' : '') + '" data-task="' + esc(it.id) + '" aria-pressed="' + S.logTasks.has(it.id) + '"' + (why[it.id] ? ' title="' + esc(why[it.id].why) + '"' : '') + '>' + esc(it.name) + '</button>').join('') || '<span class="hint">Keine Wartungspunkte angelegt.</span>';
   const hints = prop.map(p => { const it = (b.items || []).find(x => x.id === p.item); return it ? '„' + it.name + '“: ' + (p.pre ? 'vorgeschlagen ' + p.why : p.why) : ''; }).filter(Boolean);
@@ -713,28 +725,70 @@ export function renderLogTasks(){
 }
 /* Intervallvorschlag nach einer Änderung der Tätigkeiten anwenden, ohne bewusste Auswahl zu überschreiben */
 function applyIvProposal(b){
-  const pre = new Set(ivProposal(b, S.logWork || [], []).filter(p => p.pre).map(p => p.item));
+  const pre = new Set(ivProposal(b, jaWork(), []).filter(p => p.pre).map(p => p.item));
   S.logIvAuto = S.logIvAuto || new Set(); S.logIvMan = S.logIvMan || {};
   Array.from(S.logIvAuto).forEach(id => { if (!pre.has(id) && !(id in S.logIvMan)) { S.logTasks.delete(id); S.logIvAuto.delete(id); } });
   pre.forEach(id => { if (!(id in S.logIvMan) && !S.logTasks.has(id)) { S.logTasks.add(id); S.logIvAuto.add(id); } });
 }
 const favsOf = b => (b && Array.isArray(b.favs)) ? b.favs : [];
+/* ab 1.17.0 (Issue #34): Service-Nachweis. Jede Tätigkeit Ja (erledigt), Nein (bewusst nicht gemacht, no: true) oder offen
+   (nicht in der Liste = unbekannt). Motorrad: gewählte Tätigkeiten mit Ja/Nein, Auswahl wie bisher; Auto: feste Liste aus der
+   Feldliste mit Ja/Nein je Zeile, dazu eigene Tätigkeiten. */
+const ynHTML = (attr, val, name, no) => '<span class="yn" role="group" aria-label="' + esc(name) + ' erledigt?"><button class="mini yn-y" type="button" ' + attr + '="' + esc(val) + ':y" aria-pressed="' + (no === false) + '">Ja</button><button class="mini yn-n" type="button" ' + attr + '="' + esc(val) + ':n" aria-pressed="' + (no === true) + '">Nein</button></span>';
 function renderLogWork(){
   const b = curBike(); if (!b) return;
-  const list = S.logWork || [], favs = favsOf(b), note = $('#lKind').value === 'note';
+  const car = isCar(b), all = S.logWork || [], favs = favsOf(b), note = $('#lKind').value === 'note';
   $('#lWorkSet').hidden = note;
-  $('#lTasks').closest('.f').hidden = note;
+  $('#lTasks').closest('.f').hidden = note || car;
+  $('#lSvcWrap').hidden = note; $('#lMore').hidden = note; $('#lNoHint').hidden = note;
+  renderNoHint(b);
+  const carIds = new Set(car ? CAR_WORK.map(w => w.id) : []);
+  $('#lCarWork').hidden = !car;
+  if (car) {
+    const byId = id => all.find(w => w.id === id);
+    $('#lCarWork').innerHTML = CAR_GROUPS.map(([g, gl]) => '<div class="cw-group"><h3 class="cw-h">' + esc(gl) + '</h3>' + CAR_WORK.filter(w => w.grp === g).map(w => {
+      const e = byId(w.id), st = e ? !!e.no : null;
+      return '<div class="cw-row' + (st === false ? ' yes' : st === true ? ' no' : '') + '" data-cw="' + esc(w.id) + '"><span class="cw-name">' + esc(w.short) + '</span>' + ynHTML('data-cwyn', w.id, w.short, st)
+        + '<input class="cw-note" data-cwnote="' + esc(w.id) + '" value="' + esc(e ? e.detail || '' : '') + '" placeholder="Kommentar" aria-label="Kommentar zu ' + esc(w.short) + '" maxlength="300"' + (e ? '' : ' disabled') + '></div>';
+    }).join('') + '</div>').join('');
+  }
+  const list = all.map((w, i) => [w, i]).filter(([w]) => !carIds.has(w.id));
   const open = (S.logOpen || []).length ? '<div class="warnbox"><p>Noch offen: ' + esc(S.logOpen.map(x => '„' + x + '“').join(', ')) + '. Wähl unten aus, was tatsächlich gemacht wurde.</p><button class="mini" type="button" data-wopenok="1">Ist ausgewählt</button></div>' : '';
-  $('#lWork').innerHTML = open + (list.length ? list.map((w, i) => '<div class="work-row"><span class="work-name"><b>' + esc(w.name) + '</b><span class="hint"> ' + esc(catName(w.cat)) + '</span></span>'
-    + '<input data-wdetail="' + i + '" value="' + esc(w.detail || '') + '" placeholder="Angaben (optional)" aria-label="Angaben zu ' + esc(w.name) + '" maxlength="300">'
-    + '<button class="mini star" type="button" data-wfav="' + esc(w.id) + '" data-wname="' + esc(w.name) + '" aria-pressed="' + favs.includes(w.id) + '" aria-label="' + esc(w.name) + ' als Favorit für dieses Motorrad">' + (favs.includes(w.id) ? '★' : '☆') + '</button>'
-    + '<button class="mini" type="button" data-wrm="' + i + '" aria-label="' + esc(w.name) + ' entfernen">×</button></div>').join('') : '<p class="hint">Noch keine Tätigkeit gewählt. Tipp unten auf eine Arbeit oder such im ganzen Katalog.</p>');
-  const chosen = new Set(list.map(w => w.id));
-  const favW = favs.map(id => WORK_BY[id] || (isCustom(id) ? {id, name: customName(b, id)} : null)).filter(w => w && !chosen.has(w.id));
-  const common = WORK.filter(w => w.common && !chosen.has(w.id) && !favs.includes(w.id));
-  $('#lWorkPick').innerHTML = favW.map(w => '<button type="button" class="chip fav" data-wadd="' + esc(w.id) + '" data-wname="' + esc(w.name) + '">★ ' + esc(w.name) + '</button>').join('')
-    + CATS.map(([c]) => common.filter(w => w.cat === c).map(w => '<button type="button" class="chip" data-wadd="' + esc(w.id) + '">' + esc(w.name) + '</button>').join('')).join('');
+  $('#lWork').innerHTML = open + (list.length ? (car ? '<h3 class="cw-h">Weitere Tätigkeiten</h3>' : '') + list.map(([w, i]) => '<div class="work-row' + (w.no ? ' no' : '') + '"><span class="work-name"><b>' + esc(w.name) + '</b><span class="hint"> ' + esc(w.no ? 'nicht gemacht' : catName(w.cat)) + '</span></span>'
+    + ynHTML('data-wyn', String(i), w.name, !!w.no)
+    + '<input data-wdetail="' + i + '" value="' + esc(w.detail || '') + '" placeholder="' + (car ? 'Kommentar (optional)' : 'Angaben (optional)') + '" aria-label="Angaben zu ' + esc(w.name) + '" maxlength="300">'
+    + (car ? '' : '<button class="mini star" type="button" data-wfav="' + esc(w.id) + '" data-wname="' + esc(w.name) + '" aria-pressed="' + favs.includes(w.id) + '" aria-label="' + esc(w.name) + ' als Favorit für dieses Motorrad">' + (favs.includes(w.id) ? '★' : '☆') + '</button>')
+    + '<button class="mini" type="button" data-wrm="' + i + '" aria-label="' + esc(w.name) + ' entfernen">×</button></div>').join('')
+    : car ? '' : '<p class="hint">Noch keine Tätigkeit gewählt. Tipp unten auf eine Arbeit oder such im ganzen Katalog.</p>');
+  const chosen = new Set(all.map(w => w.id));
+  if (car) $('#lWorkPick').innerHTML = '';
+  else {
+    const favW = favs.map(id => WORK_BY[id] || (isCustom(id) ? {id, name: customName(b, id)} : null)).filter(w => w && !chosen.has(w.id));
+    const common = WORK.filter(w => w.common && !chosen.has(w.id) && !favs.includes(w.id));
+    $('#lWorkPick').innerHTML = favW.map(w => '<button type="button" class="chip fav" data-wadd="' + esc(w.id) + '" data-wname="' + esc(w.name) + '">★ ' + esc(w.name) + '</button>').join('')
+      + CATS.map(([c]) => common.filter(w => w.cat === c).map(w => '<button type="button" class="chip" data-wadd="' + esc(w.id) + '">' + esc(w.name) + '</button>').join('')).join('');
+  }
+  $('label[for="lWorkSearch"]').textContent = car ? 'Weitere Tätigkeit eingeben' : 'Tätigkeit suchen oder eingeben';
+  $('#lWorkSearch').placeholder = car ? 'z. B. Scheibenwischer, Auspuff repariert' : 'z. B. Kolben, Speichen, Radsatz';
   renderWorkResults();
+  renderLogMore(b);
+}
+/* Nummer des Nachweises: beim Bearbeiten die gespeicherte, bei einem neuen die nächste dieses Fahrzeugs (vergeben beim Speichern) */
+const maxNoOf = bid => S.log.reduce((m, l) => l.bike === bid && l.no != null && l.no > m ? l.no : m, 0);
+const nextNoOf = b => Math.max(b.svcNo || 0, maxNoOf(b.id)) + 1;
+function renderNoHint(b){
+  const e = S.logEdit, el = $('#lNoHint');
+  if (e) { const l = S.log.find(x => x.id === e.id); el.textContent = l && l.no ? 'Nachweis Nr. ' + l.no + ' (die Nummer bleibt).' : 'Älterer Eintrag ohne Nachweis-Nummer.'; return; }
+  el.textContent = 'Wird Nachweis Nr. ' + nextNoOf(b) + ' für dieses Fahrzeug (fortlaufend, nur zur Anzeige).';
+}
+/* Weitere Angaben: verwendete Lagerartikel (ohne Abbuchung), Belege und Fotos */
+function renderLogMore(b){
+  const parts = S.logParts || [];
+  $('#lParts').innerHTML = parts.length ? '<ul class="mini-list">' + parts.map((p, i) => '<li><span>' + esc(p.name) + (p.qty != null ? ' <span class="hint">× ' + esc(fmt(p.qty, 2)) + '</span>' : '') + '</span><button class="mini" type="button" data-lprm="' + i + '" aria-label="' + esc(p.name) + ' entfernen">×</button></li>').join('') + '</ul>' : '<p class="hint">Keine Artikel gewählt.</p>';
+  const opts = '<option value="">Lagerartikel wählen …</option>' + S.parts.filter(p => partFor(p, b.id) && !parts.some(x => x.id === p.id)).sort((x, y) => x.name.localeCompare(y.name, 'de')).map(p => '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>').join('');
+  const sel = $('#lPartPick'); if (sel.dataset.v !== opts) { const keep = sel.value; sel.innerHTML = opts; sel.dataset.v = opts; sel.value = keep; if (sel.value !== keep) sel.value = ''; }
+  const docs = S.logDocs || [];
+  $('#lDocsKeep').innerHTML = docs.length ? '<ul class="mini-list">' + docs.map((d, i) => '<li class="' + (d.drop ? 'struck' : '') + '"><span>' + esc(d.name || (d.type === 'application/pdf' ? 'PDF' : 'Foto')) + '</span><label class="check"><input type="checkbox" data-ldocrm="' + i + '"' + (d.drop ? ' checked' : '') + '><span>entfernen</span></label></li>').join('') + '</ul>' : '';
 }
 /* Name einer eigenen Tätigkeit (Favorit) aus früheren Einträgen */
 function customName(b, id){
@@ -744,8 +798,9 @@ function customName(b, id){
 function renderWorkResults(){
   const el = $('#lWorkRes'), q = str($('#lWorkSearch').value);
   if (!q) { el.innerHTML = ''; return; }
-  const chosen = new Set((S.logWork || []).map(w => w.id));
-  const res = searchWork(q).filter(w => !chosen.has(w.id));
+  const chosen = new Set((S.logWork || []).map(w => w.id)), b = curBike();
+  /* Auto: nur die eigene Liste (oben) und freie Eingabe; die Motorrad-Tätigkeiten gelten hier nicht */
+  const res = (b && isCar(b) ? [] : searchWork(q)).filter(w => !chosen.has(w.id));
   el.innerHTML = res.map(w => '<button type="button" class="chip" data-wadd="' + esc(w.id) + '">' + esc(w.name) + ' <span class="hint">' + esc(catName(w.cat)) + '</span></button>').join('')
     + '<button type="button" class="chip free" data-wfree="1">„' + esc(q.slice(0, 120)) + '“ als eigene Tätigkeit</button>';
 }
@@ -774,8 +829,9 @@ async function toggleFav(id){
    geändert werden. Vor dem Speichern: Vorschau aller geänderten Angaben und der Folgen für die Fälligkeiten. Gespeichert
    wird alles in einem Vorgang, nur die geänderten Felder und nur, wenn der Stand des Motorrads (Motorrad, Logbuch, Fahrten)
    noch derselbe ist wie beim Öffnen. Sonst: zusammenführen, Konflikte nennen, erneut prüfen lassen. */
-const LOG_EDIT_FIELDS = ['date', 'at', 'atAuto', 'cost', 'extra', 'note', 'tasks', 'taskNames', 'work', 'photoId', 'thumbId', 'created'];
-const LOG_FIELD_NAMES = {date: 'Datum', at: 'Stand', cost: 'Kosten', extra: 'Weitere Arbeiten', note: 'Notiz', tasks: 'Wartungsintervalle', work: 'Tätigkeiten', photoId: 'Foto'};
+const LOG_EDIT_FIELDS = ['date', 'at', 'atAuto', 'cost', 'extra', 'note', 'tasks', 'taskNames', 'work', 'photoId', 'thumbId', 'created', 'svc', 'skip', 'by', 'parts', 'docs'];
+const LOG_FIELD_NAMES = {date: 'Datum', at: 'Stand', cost: 'Kosten', extra: 'Weitere Arbeiten', note: 'Notiz', tasks: 'Wartungsintervalle', work: 'Tätigkeiten', photoId: 'Foto',
+  svc: 'Art des Service', skip: 'Nicht gemacht', by: 'Durchgeführt von', parts: 'Verwendete Artikel', docs: 'Belege'};
 function openLogEdit(id){
   const b = curBike(); if (!b) return;
   const l = S.log.find(x => x.id === id && x.bike === b.id), raw = store.peek('log', id);
@@ -792,7 +848,10 @@ function fillLogForm(b, d){
   $('#lKind').value = d.kind === 'note' ? 'note' : 'service';
   $('#lDate').value = d.date || todayISO();
   $('#lAt').value = d.at != null && d.atAuto !== true ? v2(d.at) : '';
-  S.logWork = (d.work || []).map(w => Object.assign({}, w));
+  S.logWork = (d.work || []).map(w => Object.assign({}, w)).concat((d.skip || []).map(w => Object.assign({}, w, {no: true})));
+  $('#lSvc').value = d.svc || ''; $('#lBy').value = d.by || '';
+  S.logParts = (d.parts || []).map(p => Object.assign({}, p)); S.logDocs = (d.docs || []).map(x => Object.assign({}, x));
+  if (d.by || (d.parts || []).length || (d.docs || []).length) $('#lMore').open = true;
   S.logTasks = new Set(d.tasks || []); S.logIvMan = {}; (b.items || []).forEach(it => { S.logIvMan[it.id] = S.logTasks.has(it.id); }); S.logIvAuto = new Set();
   $('#lExtra').value = d.extra || ''; $('#lCost').value = v2(d.cost); $('#lNote').value = d.note || '';
   S.logOrig = d.orig || ''; S.logOpen = [];
@@ -800,7 +859,7 @@ function fillLogForm(b, d){
 }
 function logMode(){
   const e = S.logEdit;
-  $('#logFormTitle').textContent = e ? 'Eintrag bearbeiten' : 'Neuer Eintrag';
+  $('#logFormTitle').textContent = e ? 'Eintrag bearbeiten' : 'Arbeit eintragen';
   $('#lSave').textContent = e ? (S.logEditPrev ? 'Änderungen speichern' : 'Änderungen prüfen') : 'Eintragen';
   $('#lCancel').hidden = !e;
   $('#lKind').disabled = !!e;
@@ -812,15 +871,56 @@ function logMode(){
   if (!S.logEditPrev) { $('#lPreview').hidden = true; $('#lPreview').innerHTML = ''; }
 }
 function logConflict(msg){ const c = $('#lConflict'); c.textContent = msg; c.hidden = !msg; if (msg) c.scrollIntoView({block: 'center'}); }
+/* ab 1.17.0 (Issue #34): neuer Nachweis mit fortlaufender Nummer je Fahrzeug. Die Nummer wird am Fahrzeug gezählt (svcNo) und im
+   selben Vorgang wie der Eintrag geschrieben – nur, wenn der Zähler noch so ist wie gelesen (guard). Hat ein anderes Fenster
+   inzwischen einen Nachweis angelegt, bekommt dieser die nächste Nummer; nichts wird doppelt vergeben, gelöschte Nummern bleiben
+   frei. Wiederholung nach unklarem Ergebnis: erst nachsehen, ob der Eintrag schon da ist (gleiche Kennung, nichts doppelt). */
+async function saveProof(bid, o){
+  if (o.state === 'unclear') {
+    const n = await store.askStore('log', o.op);
+    if (n.state !== 'known') { S.lastErr = {code: 'timeout'}; return 'unclear'; }
+    if (n.exists) return 'ok';
+  }
+  for (let i = 0; i < 3; i++) {
+    const raw = store.peek('bikes', bid); if (!raw) { S.lastErr = {code: 'orphan'}; return 'fail'; }
+    const prev = raw.svcNo == null ? null : raw.svcNo;
+    const no = Math.min(MAX_SVC_NO, Math.max(prev || 0, maxNoOf(bid)) + 1);
+    o.payload.no = no;
+    const r = await store.commitR([{coll: 'log', id: o.op, data: o.payload}, {coll: 'bikes', id: bid, patch: {svcNo: no}, guard: {svcNo: prev}}], o.files, 'nachweis', {epoch: o.epoch});
+    if (r === 'fail' && S.lastErr && S.lastErr.code === 'changed') { await store.reloadAll().catch(() => {}); continue; }
+    return r;
+  }
+  return 'fail';
+}
 /* Werte aus dem Formular (wirft VErr bei ungültigen Eingaben) */
 function logFormValues(b){
   const e = S.logEdit, kind = e ? e.kind : ($('#lKind').value === 'note' ? 'note' : 'service'), lim = LIM[U(b)];
   const v = {kind, date: fieldDate('lDate', 'Datum', {req: true}), at: fieldNum('lAt', 'Stand', {min: 0, max: lim.cnt}), cost: fieldNum('lCost', 'Kosten', {min: 0, max: MAX_COST}),
     extra: str($('#lExtra').value).slice(0, 500), note: str($('#lNote').value).slice(0, 4000),
     tasks: kind === 'service' ? Array.from(S.logTasks).filter(id => (b.items || []).some(i => i.id === id)) : [],
-    work: kind === 'service' ? (S.logWork || []).map(w => workEntry(w.id, w.name, w.detail, w.cat)) : [],
+    work: kind === 'service' ? jaWork().map(w => workEntry(w.id, w.name, w.detail, w.cat)) : [],
     file: ($('#lPhoto').files && $('#lPhoto').files[0]) || null, drop: !!$('#lPhotoDrop').checked};
+  Object.assign(v, proofValues(kind));
   return v;
+}
+/* ab 1.17.0 (Issue #34): Angaben des Service-Nachweises aus dem Formular. docFiles = neu gewählte Belege (noch nicht gespeichert),
+   docs = gespeicherte Belege, die bleiben */
+function proofValues(kind){
+  if (kind !== 'service') return {svc: '', skip: [], by: '', parts: [], docs: [], docFiles: []};
+  const files = Array.from(($('#lDocs').files) || []);
+  if ((S.logDocs || []).filter(d => !d.drop).length + files.length > MAX_LOG_DOCS) throw new VErr($('#lDocs'), 'Höchstens ' + MAX_LOG_DOCS + ' Belege und Fotos je Eintrag.');
+  return {svc: $('#lSvc').value || '', skip: (S.logWork || []).filter(w => w.no).map(w => workEntry(w.id, w.name, w.detail, w.cat)), by: str($('#lBy').value).slice(0, BY_MAX),
+    parts: (S.logParts || []).map(p => ({id: p.id, name: p.name, qty: p.qty == null ? null : p.qty})), docs: (S.logDocs || []).filter(d => !d.drop).map(d => ({id: d.id, thumbId: d.thumbId || '', name: d.name || '', type: d.type, size: d.size || 0})), docFiles: files};
+}
+/* Belege verkleinern bzw. als PDF übernehmen: {docs, files} */
+async function makeDocs(files){
+  const docs = [], out = [];
+  for (const f of files) {
+    const pdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
+    if (pdf) { const rec = await makePdf(f); out.push(rec); docs.push({id: rec.id, thumbId: '', name: String(f.name || 'beleg.pdf').slice(0, 120), type: 'application/pdf', size: rec.size}); }
+    else { const m = await makePhoto(f); out.push(...m.files); docs.push({id: m.photo.id, thumbId: m.photo.thumbId || '', name: String(f.name || 'foto').slice(0, 120), type: m.files[0].type, size: m.files[0].size}); }
+  }
+  return {docs, files: out};
 }
 /* Gespeicherter Eintrag (roh) mit den Eingaben: nur die bearbeitbaren Felder ändern sich */
 function editedDoc(b, base, v){
@@ -833,12 +933,19 @@ function editedDoc(b, base, v){
   if (base.kind === 'service') {
     n.tasks = v.tasks; n.taskNames = v.tasks.map(id => (b.items || []).find(i => i.id === id).name);
     if (v.work.length || base.work != null) n.work = v.work;
+    /* ab 1.17.0: nur gesetzte Angaben; eine entfernte gespeicherte Angabe wird leer (null) */
+    const put = (k, val, empty) => { if (!empty) n[k] = val; else if (base[k] != null) n[k] = null; };
+    put('svc', v.svc, !v.svc); put('skip', v.skip, !v.skip.length); put('by', v.by, !v.by); put('parts', v.parts, !v.parts.length); put('docs', v.docs, !v.docs.length);
   }
   if (v.drop && !v.file) { n.photoId = ''; n.thumbId = ''; }
   return n;
 }
 function logShow(k, v, b){
   if (k === 'work') return (v || []).map(workLabel).join(', ') || 'keine';
+  if (k === 'skip') return (v || []).map(workLabel).join(', ') || 'keine';
+  if (k === 'svc') return v ? svcName(v) : 'keine Angabe';
+  if (k === 'parts') return (v || []).map(p => p.name + (p.qty != null ? ' × ' + fmt(p.qty, 2) : '')).join(', ') || 'keine';
+  if (k === 'docs') return (v || []).length ? (v.length === 1 ? '1 Beleg' : v.length + ' Belege') : 'keine';
   if (k === 'tasks') return (v || []).map(id => ((b.items || []).find(i => i.id === id) || {}).name || id).join(', ') || 'keine';
   if (k === 'date') return v ? fmtDate(v) : '–';
   if (k === 'at') return v == null ? 'aus dem Verlauf bzw. unbekannt' : fmt(v, 2) + ' ' + U(b);
@@ -849,8 +956,9 @@ function logShow(k, v, b){
 /* Vorschau: geänderte Angaben und Folgen für die Fälligkeiten (Verlauf mit dem geänderten Eintrag neu berechnet) */
 function editPreview(b, e, next, v){
   const rows = [];
-  ['date', 'at', 'work', 'tasks', 'extra', 'cost', 'note'].forEach(k => { if (canon(nz(next[k])) !== canon(nz(e.base[k]))) rows.push('<dt>' + LOG_FIELD_NAMES[k] + '</dt><dd>' + esc(logShow(k, e.base[k], b)) + ' → <b>' + esc(logShow(k, next[k], b)) + '</b></dd>'); });
+  ['date', 'at', 'svc', 'work', 'skip', 'tasks', 'extra', 'cost', 'note', 'by', 'parts', 'docs'].forEach(k => { if (canon(nz(next[k])) !== canon(nz(e.base[k]))) rows.push('<dt>' + LOG_FIELD_NAMES[k] + '</dt><dd>' + esc(logShow(k, e.base[k], b)) + ' → <b>' + esc(logShow(k, next[k], b)) + '</b></dd>'); });
   if (v.file) rows.push('<dt>Foto</dt><dd>' + (e.base.photoId ? 'wird ersetzt' : 'wird hinzugefügt') + '</dd>');
+  if (v.docFiles && v.docFiles.length) rows.push('<dt>Neue Belege</dt><dd>' + v.docFiles.length + ' werden hinzugefügt</dd>');
   else if (canon(nz(next.photoId)) !== canon(nz(e.base.photoId))) rows.push('<dt>Foto</dt><dd>wird entfernt</dd>');
   const clean = Object.assign(canonDoc('log', next), {id: e.id, bike: b.id});
   const logs = S.log.filter(l => l.id !== e.id).concat([clean]);
@@ -871,7 +979,7 @@ async function saveLogEdit(b, busy){
   const e = S.logEdit;
   if (e.gone) { toast('Den Eintrag gibt es nicht mehr. Tipp auf „Abbrechen“.'); return; }
   const v = logFormValues(b);
-  if (v.kind === 'service' && !v.tasks.length && !v.work.length && !v.extra && !v.note && v.cost == null && !v.file && !(e.base.photoId && !v.drop)) { toast('Wähl eine Arbeit aus oder schreib etwas dazu.'); return; }
+  if (v.kind === 'service' && !v.tasks.length && !v.work.length && !v.skip.length && !v.extra && !v.note && v.cost == null && !v.file && !(e.base.photoId && !v.drop) && !v.docs.length && !v.docFiles.length) { toast('Wähl eine Arbeit aus oder schreib etwas dazu.'); return; }
   if (e.unclear) {
     /* Erst nachsehen, ob der vorige, unklare Versuch angekommen ist */
     const n = await store.askStore('log', e.id);
@@ -900,7 +1008,7 @@ async function saveLogEdit(b, busy){
     const dOther = deriveBike(b, S.log.filter(l => l.id !== e.id), S.rides);
     if (!(await jumpOk(e, b, next.date, next.at, 'lAt', posAt(b.id, next.date, next.created, dOther).disp))) return;
   }
-  const sig = canon([next, v.file ? v.file.name + ':' + v.file.size + ':' + v.file.lastModified : '']);
+  const sig = canon([next, v.file ? v.file.name + ':' + v.file.size + ':' + v.file.lastModified : '', (v.docFiles || []).map(x => x.name + ':' + x.size + ':' + x.lastModified)]);
   if (!S.logEditPrev || S.logEditPrev.sig !== sig) {
     const p = editPreview(b, e, next, v);
     if (!p.changed) { toast('Keine Änderung. Es gibt nichts zu speichern.'); return; }
@@ -918,12 +1026,20 @@ async function saveLogEdit(b, busy){
     catch (x) { toast('Das Foto konnte nicht gelesen werden. Es wurde nichts geändert.'); return; }
     next.photoId = made.photo.id; next.thumbId = made.photo.thumbId || '';
   }
+  /* ab 1.17.0: neue Belege verkleinern bzw. übernehmen; erst beim Speichern, zusammen mit dem Eintrag */
+  if (v.docFiles && v.docFiles.length) {
+    let md;
+    try { md = await makeDocs(v.docFiles); }
+    catch (x) { if (made) cleanupFiles(made.files.map(f => f.id)); toast('Ein Beleg konnte nicht gelesen werden. Es wurde nichts geändert.'); return; }
+    next.docs = (next.docs || []).concat(md.docs);
+    made = made ? {photo: made.photo, files: made.files.concat(md.files)} : {files: md.files};
+  }
   const patch = {}, guard = {};
   LOG_EDIT_FIELDS.forEach(k => { if (canon(nz(next[k])) !== canon(nz(e.base[k]))) { patch[k] = clone(nu(next[k])); guard[k] = clone(nu(e.base[k])); } });
   patch.edited = Date.now();
   const r = await flow(() => store.commitR([{coll: 'log', id: e.id, patch, guard}], made ? made.files : null, 'logbuch-bearbeiten', {epoch: e.epoch, expect: {bike: b.id, fp: e.fp}}));
   if (S.logEdit !== e) return;
-  if (r === 'ok') { const old = payloadFiles(e.base).filter(id => id !== next.photoId && id !== next.thumbId); finishLogEdit(e, false, old); return; }
+  if (r === 'ok') { const keep = new Set(payloadFiles(next)); const old = payloadFiles(e.base).filter(id => !keep.has(id)); finishLogEdit(e, false, old); return; }
   if (r === 'fail') {
     if (made) cleanupFiles(made.files.map(f => f.id));
     if (S.lastErr && (S.lastErr.code === 'changed' || S.lastErr.code === 'not_found')) { await store.reloadAll().catch(() => {}); if (S.logEdit === e) rebaseLogEdit(S.bikes[b.id] || b, v); return; }
@@ -1006,11 +1122,14 @@ function renderLog(){
   /* Gesamtlaufleistung dazuschreiben, wenn sie von der damaligen Anzeige abweicht (nach einem Zählerwechsel) */
   const totNote = id => der.poff[id] && der.probe[id] != null ? 'gesamt ' + fmt(der.probe[id], 2) + ' ' + u : '';
   const fixNote = l => !l.fix ? '' : l.fix.how === 'tippfehler' ? 'berichtigt, vorher ' + fmt(l.fix.from, 2) + ' ' + u : 'bei einer Berichtigung festgehalten';
+  const docsOf = id => (Array.isArray(b.docs) ? b.docs : []).filter(d => d.log === id);
   $('#logList').innerHTML = entries.length ? entries.map(l => {
+    if (l.kind === 'event') return sh.eventHTML(l, b);   /* ab 1.17.0: Motortausch, Halterwechsel */
     if (l.kind === 'reading' || l.kind === 'meter') {
       const meter = l.kind === 'meter';
       const label = meter ? meterName(b) + ' ersetzt' : (l.fix && l.fix.how === 'tippfehler' ? 'Stand berichtigt (Tippfehler)' : (l.correction ? 'Stand korrigiert' : 'Stand abgelesen'));
       const note = meter ? 'Alter Zähler zuletzt ' + (l.at == null ? 'unbekannt' : fmt(l.at, 2) + ' ' + u) + ', neuer Zähler ab ' + fmt(l.meterNew, 2) + ' ' + u + '. Gesamtlaufleistung und Wartungen bleiben erhalten.'
+          + (l.why ? ' Grund: ' + l.why + '.' : '') + (l.by ? ' Durchgeführt von: ' + l.by + '.' : '')
         : [fixNote(l), totNote(l.id)].filter(Boolean).join(' · ');
       return '<div class="entry reading"><div><div class="entry-date">' + fmtDate(l.date) + '</div><div class="entry-at">' + fmt(meter ? l.meterNew : l.at, 2) + '<small> ' + u + '</small></div></div>'
         + '<div class="entry-body"><span class="kind reading">' + label + '</span>' + (note ? '<div class="entry-note">' + esc(note) + '</div>' : '')
@@ -1020,22 +1139,29 @@ function renderLog(){
        Ältere Einträge ohne Tätigkeiten erscheinen unverändert wie bisher (keine nachträgliche Umdeutung). */
     const hasWork = Array.isArray(l.work) && l.work.length;
     const title = hasWork ? l.work.map(workLabel).concat(l.extra ? [l.extra] : [], l.title ? [l.title] : []).join(' · ') : [].concat(l.taskNames || [], l.extra ? [l.extra] : [], l.title ? [l.title] : []).join(' · ');
-    const ivLine = hasWork ? ((l.taskNames || []).length ? 'Wartungsintervall: ' + l.taskNames.join(', ') : 'Kein Wartungsintervall zurückgesetzt') : '';
+    const ivLine = hasWork && !isCar(b) ? ((l.taskNames || []).length ? 'Wartungsintervall: ' + l.taskNames.join(', ') : 'Kein Wartungsintervall zurückgesetzt') : '';   /* ab 1.17.0: Autos haben keine Wartungsintervalle */
     const editable = (l.kind === 'service' || l.kind === 'note') && !l._pending;
     const sa = svcAtOf(l);
     const atNote = l.kind !== 'service' ? '' : [sa.src === 'auto' ? 'aus Verlauf' : (sa.src === 'unk' ? 'Stand unbekannt' : ''), fixNote(l), totNote(l.id)].filter(Boolean).join(', ');
-    const kind = l.repairOf ? 'Reparatur' : (kinds[l.kind] || 'Eintrag');
+    const kind = (l.no ? 'Nachweis Nr. ' + l.no + ' · ' : '') + (l.svc ? svcName(l.svc) : l.repairOf ? 'Reparatur' : (kinds[l.kind] || 'Eintrag'));
+    /* ab 1.17.0 (Issue #34): Angaben des Service-Nachweises */
+    const proof = (l.skip && l.skip.length ? '<div class="hint entry-skip">Nicht gemacht: ' + esc(l.skip.map(workLabel).join(', ')) + '</div>' : '')
+      + (l.by ? '<div class="hint">Durchgeführt von: ' + esc(l.by) + '</div>' : '')
+      + (l.parts && l.parts.length ? '<div class="hint">Verwendete Artikel (ohne Abbuchung): ' + esc(l.parts.map(p => p.name + (p.qty != null ? ' × ' + fmt(p.qty, 2) : '')).join(', ')) + '</div>' : '')
+      + (l.docs && l.docs.length ? '<div class="entry-docs">' + l.docs.map((d, i) => d.type === 'application/pdf' ? '<a class="mini" data-filehref="' + esc(d.id) + '" href="#" target="_blank" rel="noopener">PDF: ' + esc(d.name || 'Beleg ' + (i + 1)) + '</a>' : photoBtn(d.id, d.thumbId, (d.name || 'Beleg') + ' vom ' + fmtDate(l.date))).join('') + '</div>' : '')
+      + (docsOf(l.id).length ? '<div class="hint">Unterlagen: ' + esc(docsOf(l.id).map(d => d.name).join(', ')) + '</div>' : '');
     return '<div class="entry"><div><div class="entry-date">' + fmtDate(l.date) + '</div><div class="entry-at">' + (sa.v == null ? '' : fmt(sa.v, 2) + '<small> ' + u + '</small>') + '</div>' + (atNote ? '<div class="hint" style="font-size:12px">' + atNote + '</div>' : '') + '</div>'
       + '<div class="entry-body"><span class="kind">' + kind + (l._pending ? ' <span class="hint">wird gespeichert …</span>' : '') + '</span>'
       + (title ? '<div class="entry-title">' + esc(title) + '</div>' : '')
       + (ivLine ? '<div class="hint entry-iv">' + esc(ivLine) + '</div>' : '')
       + (l.note ? '<div class="entry-note">' + esc(l.note) + '</div>' : '')
       + (l.orig && l.orig !== l.note && l.orig !== title ? '<details class="orig"><summary>Originaleingabe</summary><p>' + esc(l.orig) + '</p></details>' : '')
+      + proof
       + (l.photoId ? photoBtn(l.photoId, l.thumbId, 'Foto zum Eintrag vom ' + fmtDate(l.date)) : '')
       + (l.edited ? '<div class="hint" style="font-size:12px">bearbeitet am ' + esc(fmtDate(dateOfMs(l.edited))) + '</div>' : '')
       + '<div class="entry-foot"><span class="cost">' + (l.cost != null ? eur(l.cost) : '') + '</span><span class="row">' + (editable ? '<button class="mini" type="button" data-logedit="' + esc(l.id) + '">Bearbeiten</button>' : '') + '<button class="mini" type="button" data-del="log/' + esc(l.id) + '" data-arm="' + (armText[l.kind] || 'Löschen?') + '">Löschen</button></span></div></div></div>';
-  }).join('') : '<p class="hint">Noch nichts eingetragen. Nutz den Schnell-Eintrag unter Status oder „Neuer Eintrag“ oben.</p>';
-  hydrate($('#logList'));
+  }).join('') : '<p class="hint">' + (isCar(b) ? 'Noch nichts eingetragen. Tipp oben auf „Arbeit eintragen“.' : 'Noch nichts eingetragen. Nutz den Schnell-Eintrag unter Status oder „Arbeit eintragen“ oben.') + '</p>';
+  hydrate($('#logList')); hydrateLinks($('#logList'));
 }
 
 function chartSVG(b){
@@ -1222,9 +1348,14 @@ function renderGarage(){
   const u = U(b);
   if (!S.editing.bike) {
     const c = colorOf(b);
-    $('#bikeBody').innerHTML = bikePhotoHTML(b) + '<dl class="kv" style="margin-top:12px"><dt>Spitzname</dt><dd>' + esc(b.nickname || '–') + '</dd><dt>Marke</dt><dd>' + esc(b.brand || '–') + '</dd><dt>Modell</dt><dd>' + esc(b.model || '–') + '</dd><dt>Baujahr</dt><dd>' + esc(b.year || '–') + '</dd><dt>Fahrgestellnummer</dt><dd>' + vinShowHTML(b) + '</dd><dt>Farbe</dt><dd><span class="swatch" style="background:' + c + '"></span>' + esc(c.toUpperCase()) + '</dd><dt>Zählt nach</dt><dd>' + (u === 'km' ? 'Kilometern' : 'Betriebsstunden') + '</dd></dl>';
+    $('#bikeBody').innerHTML = bikePhotoHTML(b) + '<dl class="kv" style="margin-top:12px"><dt>Spitzname</dt><dd>' + esc(b.nickname || '–') + '</dd><dt>Marke</dt><dd>' + esc(b.brand || '–') + '</dd><dt>Modell</dt><dd>' + esc(b.model || '–') + '</dd><dt>Baujahr</dt><dd>' + esc(b.year || '–') + '</dd><dt>Fahrgestellnummer</dt><dd>' + vinShowHTML(b) + '</dd><dt>Farbe</dt><dd><span class="swatch" style="background:' + c + '"></span>' + esc(c.toUpperCase()) + '</dd><dt>Zählt nach</dt><dd>' + (u === 'km' ? 'Kilometern' : 'Betriebsstunden') + '</dd>' + sh.regRowsHTML(b) + '</dl>';
     hydrate($('#bikeBody'));
   }
+  /* ab 1.17.0 (Issue #34): Auto – Betriebsmittel statt Öle & Flüssigkeiten; Reifen & Kette, Teilehistorie und Vergleich nur bei
+     Motorrädern (Reifen eines Autos folgen in Teil 2) */
+  const car = isCar(b);
+  $('#g-oil').hidden = car; $('#g-sup').hidden = !car; $('#g-tc').hidden = car; $('#g-hist').hidden = car; $('#g-cmp').hidden = car;
+  if (car && !S.editing.sup) $('#supBody').innerHTML = sh.supBodyHTML(b);
   if (!S.editing.tc) $('#tcBody').innerHTML = teile.cellsHTML(b, 'components', runtime);
   teile.refresh(b);   /* ab 1.7.0: Teilehistorie, Vergleich */
   zub.refresh(b);   /* ab 1.8.0: Zubehör */
@@ -1303,13 +1434,14 @@ export function renderBike(){
   const b = curBike();
   if (!b) return;
   renderBanner(); renderStatus(); renderLog(); renderRides(); renderSetups(); renderGarage(); renderManual(); renderOem();
+  sh.renderDocs(b); sh.renderEvents(b);   /* ab 1.17.0 (Issue #34): Unterlagen, besondere Einträge */
   renderQuick();
 }
 
 /* ---------- Garage: Bearbeiten-Formulare ---------- */
 /* Bearbeiten unter Technik. src: anzuzeigende Werte (Standard: das Motorrad; nach einer Änderung in einem anderen Fenster
    der zusammengeführte Stand). Grundlage des Entwurfs (S.editBase) = gespeicherter Stand dieser Felder beim Öffnen. */
-const EDIT_FIELDS = {bike: ['brand', 'short', 'model', 'year', 'color', 'nickname', 'vin'], tc: ['tires', 'chain'], oil: ['fluids'], int: ['items', 'unit'], oem: ['oem']};
+const EDIT_FIELDS = {bike: ['brand', 'short', 'model', 'year', 'color', 'nickname', 'vin'].concat(REG_KEYS), tc: ['tires', 'chain'], oil: ['fluids'], int: ['items', 'unit'], oem: ['oem'], sup: ['supplies']};
 /* nz: zum Vergleichen (leer = nichts); nu: gespeicherter Wert unverändert (nur „fehlt“ = null), für die Prüfung im Speicher */
 const nz = v => v === undefined || v === '' ? null : v;
 const nu = v => v === undefined ? null : v;
@@ -1326,18 +1458,20 @@ function openEdit(key, src, msg){
   const u = key === 'int' ? (v.unit === 'km' ? 'km' : 'h') : U(b), cur = curOf(b);
   const warn = msg ? '<p class="warnbox full" role="alert">' + esc(msg) + '</p>' : '';
   if (key === 'bike') { const b = v;
-    const known = !!brandOf(b);
+    const car = isCar(b), known = !car && !!brandOf(b);
     const opts = BRAND_LIST.map(x => '<option value="' + esc(x.n) + '"' + ((brandOf(b) === x || (!known && x.n === 'Andere')) ? ' selected' : '') + '>' + esc(x.n) + '</option>').join('');
     $('#bikeBody').innerHTML = '<form id="bikeForm" class="grid" data-bike="' + esc(b.id) + '" novalidate>'
       + '<div class="f full"><label for="ebNick">Spitzname</label><input id="ebNick" maxlength="40" value="' + esc(b.nickname || '') + '" placeholder="optional"></div>'
-      + '<div class="f"><label for="ebBrand">Marke</label><select id="ebBrand">' + opts + '</select></div>'
-      + '<div class="f"><label for="ebColor">Farbe</label><input type="color" id="ebColor" value="' + colorOf(b) + '"></div>'
-      + '<div class="f full" id="ebOtherWrap"' + (known && brandOf(b).n !== 'Andere' ? ' hidden' : '') + '><label for="ebOther">Markenname</label><input id="ebOther" value="' + esc(known ? (brandOf(b).n === 'Andere' ? '' : b.brand) : b.brand) + '"></div>'
+      + (car ? '<div class="f"><label for="ebBrandCar">Marke</label><input id="ebBrandCar" maxlength="60" autocomplete="off" value="' + esc(b.brand || '') + '"></div>'
+        : '<div class="f"><label for="ebBrand">Marke</label><select id="ebBrand">' + opts + '</select></div>')
+      + '<div class="f"><label for="ebColor">Farbe der Karte</label><input type="color" id="ebColor" value="' + colorOf(b) + '"></div>'
+      + (car ? '' : '<div class="f full" id="ebOtherWrap"' + (known && brandOf(b).n !== 'Andere' ? ' hidden' : '') + '><label for="ebOther">Markenname</label><input id="ebOther" value="' + esc(known ? (brandOf(b).n === 'Andere' ? '' : b.brand) : b.brand) + '"></div>')
       + '<div class="f"><label for="ebModel">Modell</label><input id="ebModel" list="ebModels" autocomplete="off" value="' + esc(b.model || '') + '"><datalist id="ebModels">' + modelOptions(known ? brandOf(b).n : '') + '</datalist></div>'
       + '<div class="f"><label for="ebYear">Baujahr</label><input id="ebYear" inputmode="numeric" value="' + esc(b.year || '') + '"></div>'
       + vinFieldHTML('ebVin', b.vin || '')
+      + sh.regEditHTML(b)   /* ab 1.17.0 (Issue #34) */
       + '<div class="f full row"><button class="btn primary" type="submit">Speichern</button><button class="btn ghost" type="button" data-cancel="bike">Abbrechen</button></div>'
-      + '<div class="f full danger-zone"><button class="mini" type="button" id="bikeRemove" data-arm="Wirklich alles löschen?">Motorrad entfernen</button><p class="hint" style="margin-top:6px">Löscht das Motorrad mit allen Einträgen, Fahrten, Setups, Mängeln und Fotos. Lagerartikel bleiben mit ihrem Bestand erhalten; war das Motorrad ihre einzige Zuordnung, stehen sie danach auf „Zuordnung prüfen“. Mach vorher eine Sicherung, wenn du unsicher bist.</p></div></form>';
+      + '<div class="f full danger-zone"><button class="mini" type="button" id="bikeRemove" data-arm="Wirklich alles löschen?">' + (car ? 'Auto entfernen' : 'Motorrad entfernen') + '</button><p class="hint" style="margin-top:6px">Löscht das Motorrad mit allen Einträgen, Fahrten, Setups, Mängeln und Fotos. Lagerartikel bleiben mit ihrem Bestand erhalten; war das Motorrad ihre einzige Zuordnung, stehen sie danach auf „Zuordnung prüfen“. Mach vorher eine Sicherung, wenn du unsicher bist.</p></div></form>';
     if (warn) $('#bikeForm').insertAdjacentHTML('afterbegin', warn);
   }
   if (key === 'tc') {
@@ -1368,6 +1502,7 @@ function openEdit(key, src, msg){
     $('#iUnit').value = u;
     $('#intAdd').onclick = () => { drafts.touch('edit-int'); $('#intRows').insertAdjacentHTML('beforeend', row({})); };
   }
+  if (key === 'sup') $('#supBody').innerHTML = sh.supEditHTML(v, b.id, warn);   /* ab 1.17.0: Betriebsmittel eines Autos */
   if (key === 'oem') {
     const o = v.oem || {};
     S.oemDraft = {bike: b.id, rows: oemRows(v).map(r => ({when: r.when || '', what: r.what || ''})), note: o.note || '', sourceTitle: o.sourceTitle || '', sourceUrl: o.sourceUrl || '', msg: msg || ''};
@@ -1387,7 +1522,7 @@ function closeEdit(key){ S.editing[key] = false; delete S.editBase[key]; drafts.
    gespeichert: Racebook führt die eigenen Änderungen mit dem aktuellen Stand zusammen, zeigt das Ergebnis im Formular und
    nennt echte Konflikte. Erst ein erneutes „Speichern“ übernimmt es. */
 const EDIT_MSG = 'Diese Daten wurden inzwischen in einem anderen Fenster geändert. Es wurde nichts gespeichert. Bitte prüfe den aktuellen Stand.';
-const FIELD_NAMES = {brand: 'Marke', short: 'Kurzname', model: 'Modell', year: 'Baujahr', color: 'Farbe', nickname: 'Spitzname', vin: 'Fahrgestellnummer', unit: 'Einheit', every: 'Intervall', months: 'Monate', lastAt: 'Startwert', lastDate: 'Startdatum', name: 'Name', at: 'Stand', date: 'Datum', front: 'Ritzel', rear: 'Kettenrad', links: 'Glieder', spec: 'Sorte', qty: 'Menge', rows: 'Herstellervorgaben', note: 'Hinweis', sourceTitle: 'Quelle', sourceUrl: 'Link zur Quelle'};
+const FIELD_NAMES = {regNo: 'Kennzeichen', firstReg: 'Erstzulassung', paint: 'Farbe (Lack)', fuel: 'Kraftstoffart', power: 'Leistung', misc: 'Sonstiges', hu: 'Nächste HU', part: 'Lagerartikel', brand: 'Marke', short: 'Kurzname', model: 'Modell', year: 'Baujahr', color: 'Farbe', nickname: 'Spitzname', vin: 'Fahrgestellnummer', unit: 'Einheit', every: 'Intervall', months: 'Monate', lastAt: 'Startwert', lastDate: 'Startdatum', name: 'Name', at: 'Stand', date: 'Datum', front: 'Ritzel', rear: 'Kettenrad', links: 'Glieder', spec: 'Sorte', qty: 'Menge', rows: 'Herstellervorgaben', note: 'Hinweis', sourceTitle: 'Quelle', sourceUrl: 'Link zur Quelle'};
 const showVal = v => v == null || v === '' ? 'leer' : typeof v === 'number' ? fmt(v, 2) : typeof v === 'string' ? '„' + v + '“' : 'geändert';
 /* Drei-Wege-Zusammenführung einzelner Felder: eigene Änderung (mine ≠ base) gewinnt, die des anderen Fensters bleibt
    sonst erhalten; wurde dasselbe Feld unterschiedlich geändert, ist es ein Konflikt (im Formular steht die eigene Eingabe) */
@@ -1406,6 +1541,11 @@ function mergeEdit(key, base, mine, cur, b){
   if (key === 'bike') Object.assign(out, merge3(base, mine, cur, EDIT_FIELDS.bike, '', conflicts));
   if (key === 'oil') { out.fluids = {}; FLUIDS.forEach(([k, l]) => { out.fluids[k] = merge3((base.fluids || {})[k], (mine.fluids || {})[k], (cur.fluids || {})[k], ['brand', 'spec', 'qty'], l + ', ', conflicts); }); }
   if (key === 'oem') out.oem = merge3(base.oem, mine.oem, cur.oem, ['rows', 'note', 'sourceTitle', 'sourceUrl'], '', conflicts);
+  if (key === 'sup') {
+    const sup = {};
+    SUPPLIES.forEach(([k, l]) => { const r = merge3((base.supplies || {})[k], (mine.supplies || {})[k], (cur.supplies || {})[k], ['brand', 'spec', 'qty', 'part'], l + ', ', conflicts); if (r.brand || r.spec || r.qty || r.part) sup[k] = {brand: r.brand || '', spec: r.spec || '', qty: r.qty || '', part: r.part || ''}; });
+    out.supplies = Object.keys(sup).length ? sup : null;
+  }
   if (key === 'tc') {
     const t0 = base.tires || {}, tm = mine.tires || {}, tc = cur.tires || {};
     out.tires = {front: merge3(t0.front, tm.front, tc.front, ['model', 'at', 'date'], 'Reifen vorn, ', conflicts), rear: merge3(t0.rear, tm.rear, tc.rear, ['model', 'at', 'date'], 'Reifen hinten, ', conflicts)};
@@ -1605,6 +1745,13 @@ async function saveOil(b){
   if (await commitEdit('oil', b, {fluids})) { toast('Gespeichert.'); return true; }
   return false;
 }
+/* ab 1.17.0 (Issue #34): Betriebsmittel eines Autos – nur die eigenen Felder, nur auf der Grundlage des Entwurfs */
+async function saveSup(b){
+  const supplies = sh.readSupplies();
+  if (editStale('sup', b)) { rebaseEdit('sup', b, {supplies}); return false; }
+  if (await commitEdit('sup', b, {supplies})) { toast('Gespeichert.'); return true; }
+  return false;
+}
 async function saveInt(b){
   const old = b.items || [];
   const unit = $('#iUnit').value === 'km' ? 'km' : 'h', lim = LIM[unit].cnt;
@@ -1671,16 +1818,19 @@ async function saveOem(b){
   return false;
 }
 async function saveBikeEdit(b){
-  const sel = $('#ebBrand').value;
-  const brand = (sel === 'Andere' ? (str($('#ebOther').value) || 'Andere') : sel).slice(0, 60);
+  const car = isCar(b);
+  if (car && !str($('#ebBrandCar').value)) throw new VErr($('#ebBrandCar'), 'Gib die Marke ein.');
+  const sel = car ? '' : $('#ebBrand').value;
+  const brand = (car ? str($('#ebBrandCar').value) : sel === 'Andere' ? (str($('#ebOther').value) || 'Andere') : sel).slice(0, 60);
   const year = fieldNum('ebYear', 'Baujahr', {int: true, min: 1900, max: new Date().getFullYear() + 1});
-  const br = BRANDS.find(x => x.n === brand);
+  const br = car ? null : BRANDS.find(x => x.n === brand);
   const vin = readVin('ebVin');
   const patch = {brand, short: br && br.short ? br.short : null, model: str($('#ebModel').value).slice(0, 80), year, color: $('#ebColor').value, nickname: str($('#ebNick').value).slice(0, 40)};
   /* ab 1.15.0: Fahrgestellnummer nur schreiben, wenn eine eingetragen ist oder eine gespeicherte entfernt wird (Motorräder ohne
      Nummer bleiben beim Speichern anderer Angaben unverändert) */
   const raw0 = store.peek('bikes', b.id) || {};
   if (vin || (raw0.vin != null && raw0.vin !== '')) patch.vin = vin || null;
+  Object.assign(patch, sh.readReg(raw0));   /* ab 1.17.0 (Issue #34): Kennzeichen, Erstzulassung, Farbe, Kraftstoff, Leistung, HU, Sonstiges */
   if (editStale('bike', b)) { rebaseEdit('bike', b, patch); return false; }
   if (await commitEdit('bike', b, patch)) { toast('Gespeichert.'); return true; }
   return false;
@@ -1701,30 +1851,38 @@ async function removeBike(b){
   toast('Motorrad entfernt.');
   R.navigate({page: 'home'}, {replace: true});
 }
+function addKindUi(){
+  const car = !!$('input[name="abKind"][value="car"]:checked');
+  $('#abBrandWrap').hidden = car; $('#abBrandCarWrap').hidden = !car; $('#abTplWrap').hidden = car; $('#abUnitWrap').hidden = car;
+  $('#abTplHint').hidden = car; $('#abCarHint').hidden = !car; $('#abSave').textContent = car ? 'Auto anlegen' : 'Motorrad anlegen';
+  if (car) $('#abBrandOtherWrap').hidden = true; else $('#abBrandOtherWrap').hidden = $('#abBrand').value !== 'Andere';
+}
 async function addBike(){
-  const sel = $('#abBrand').value;
-  if (!sel) throw new VErr($('#abBrand'), 'Wähl eine Marke. Steht sie nicht in der Liste, nimm „Andere“.');
-  const brand = (sel === 'Andere' ? (str($('#abBrandOther').value) || 'Andere') : sel).slice(0, 60);
+  const car = !!$('input[name="abKind"][value="car"]:checked');
+  const sel = car ? '' : $('#abBrand').value;
+  if (!car && !sel) throw new VErr($('#abBrand'), 'Wähl eine Marke. Steht sie nicht in der Liste, nimm „Andere“.');
+  if (car && !str($('#abBrandCar').value)) throw new VErr($('#abBrandCar'), 'Gib die Marke ein.');
+  const brand = (car ? str($('#abBrandCar').value) : sel === 'Andere' ? (str($('#abBrandOther').value) || 'Andere') : sel).slice(0, 60);
   const year = fieldNum('abYear', 'Baujahr', {int: true, min: 1900, max: new Date().getFullYear() + 1});
-  const tk = $('#abTpl').value, tpl = TEMPLATES[tk] || TEMPLATES.none;
-  const unit = $('#abUnit').value === 'km' ? 'km' : 'h';
-  const br = BRANDS.find(x => x.n === brand);
+  const tk = car ? 'none' : $('#abTpl').value, tpl = TEMPLATES[tk] || TEMPLATES.none;
+  const unit = car || $('#abUnit').value === 'km' ? 'km' : 'h';
+  const br = car ? null : BRANDS.find(x => x.n === brand);
   const slug = brand.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'bike';
   const model = str($('#abModel').value).slice(0, 80), color = $('#abColor').value, nickname = str($('#abNick').value).slice(0, 40);
   const vin = readVin('abVin');   /* ab 1.15.0 */
   const ph = S.addPhoto;
-  const o = opFor('addBikeForm', '', 'bikes', null, [brand, model, year, tk, unit, color, nickname, ph ? ph.photo.id : '', vin].join('|')); if (o.saving) return;
+  const o = opFor('addBikeForm', '', 'bikes', null, [car ? 'car' : 'bike', brand, model, year, tk, unit, color, nickname, ph ? ph.photo.id : '', vin].join('|')); if (o.saving) return;
   if (!o.payload) {
     o.op = slug + '-' + o.op.slice(-6);
     const items = tpl.items.map(([k, every, months]) => ({id: k, name: INAMES[k], every: every || null, months: months || null, lastAt: null, lastDate: null, kw: KW[k]}));
     const order = bikeList().reduce((m, x) => Math.max(m, x.order == null ? 0 : x.order), -1) + 1;
-    o.payload = canonDoc('bikes', Object.assign({brand, short: br && br.short ? br.short : null, nickname, photo: ph ? ph.photo : null, model, year, unit, current: null, currentT: null, color, order, items, fluids: {}, tires: {}, chain: {}, oem: {rows: []}, manual: null}, vin ? {vin} : {}));
+    o.payload = canonDoc('bikes', Object.assign({brand, short: br && br.short ? br.short : null, nickname, photo: ph ? ph.photo : null, model, year, unit, current: null, currentT: null, color, order, items, fluids: {}, tires: {}, chain: {}, oem: {rows: []}, manual: null}, vin ? {vin} : {}, car ? {kind: 'car'} : {}));
     o.files = ph ? ph.files : null;
-    o.label = 'Motorrad ' + brand + ' ' + model;
+    o.label = (car ? 'Auto ' : 'Motorrad ') + brand + ' ' + model;
   }
   const id = o.op;
   const r = await execOp('addBikeForm', o, () => store.sSetR('bikes', id, o.payload, o.files, {epoch: o.epoch}));
-  if (r === 'ok') { S.bike = id; lsSet('bike', id); closeDraft('addBikeForm'); resetBikeForms(); toast('Motorrad angelegt.'); R.navigate({page: 'bike', bike: id, section: 'status'}, {replace: true}); }
+  if (r === 'ok') { S.bike = id; lsSet('bike', id); closeDraft('addBikeForm'); resetBikeForms(); toast(car ? 'Auto angelegt.' : 'Motorrad angelegt.'); R.navigate({page: 'bike', bike: id, section: 'status'}, {replace: true}); }
 }
 
 /* ---------- Bereich & Motorrad wechseln ---------- */
@@ -1758,9 +1916,13 @@ export function resetBikeForms(){
   resetLogState(); logMode(); S.editing = {}; S.editBase = {}; S.manMsg = null; S.manBase = null; S.oemDraft = null; S.editSetup = null; S.setupBase = null; S.checkDraft = null; setupMsg('');
   $('#setupFormTitle').textContent = 'Setup speichern'; $('#sSave').textContent = 'Setup speichern'; $('#sCancel').hidden = true;
   R.resetDefectForms();
+  /* ab 1.17.0 (Befund P1 aus PR #37): „Unterlage hinzufügen“ und „Besonderer Eintrag“ ebenso an Fahrzeug UND Bestand binden */
+  parkOp('evForm'); sh.resetDocForm(); sh.resetEvent();
+  ['docForm', 'evForm'].forEach(fid => { const f = $('#' + fid); if (f) { f.dataset.bike = id; f.dataset.epoch = S.epoch || ''; } });
+  ['docsDetails', 'evDetails'].forEach(did => { const d = $('#' + did); if (d) d.open = false; });
   teile.close(); S.mountOpen = null;   /* ab 1.7.0: Teilehistorie gehört zum Motorrad */
   zub.close();   /* ab 1.8.0: Zubehör gehört zum Motorrad */
-  ['hours', 'log', 'ride', 'setup', 'part', 'meter', 'defect'].forEach(k => drafts.mark(k));
+  ['hours', 'log', 'ride', 'setup', 'part', 'meter', 'defect', 'doc', 'event'].forEach(k => drafts.mark(k));
   drafts.forget('manual');
   ['done', 'defDone', 'check', 'edit-bike', 'edit-tc', 'edit-oil', 'edit-int', 'edit-oem'].forEach(k => drafts.forget(k));
 }
@@ -1930,6 +2092,7 @@ async function storeBikePhoto(file, forAdd, bid, epoch, res){
 /* ---------- Ereignisse ---------- */
 export async function onClick(t){
   if (t.id === 'vinCopy') { await copyVin(curBike()); return true; }   /* ab 1.15.0: Fahrgestellnummer kopieren */
+  if (await sh.onClick(t)) return true;   /* ab 1.17.0: Unterlagen */
   /* Ab 1.6.0: Beleg übernehmen */
   if (await beleg.onClick(t)) return true;
   if (await teile.onClick(t)) return true;   /* ab 1.7.0: Teilehistorie */
@@ -1984,6 +2147,15 @@ export async function onClick(t){
   if (t.dataset.wfree) { const q = str($('#lWorkSearch').value).slice(0, 120); if (q) { drafts.touch('log'); addLogWork('', q); $('#lWorkSearch').value = ''; renderWorkResults(); dropEditPrev(); } return true; }
   if (t.dataset.wrm != null) { const b = curBike(); drafts.touch('log'); S.logWork.splice(+t.dataset.wrm, 1); if (b) applyIvProposal(b); renderLogWork(); renderLogTasks(); dropEditPrev(); return true; }
   if (t.dataset.wfav) { toggleFav(t.dataset.wfav); return true; }
+  /* ab 1.17.0 (Issue #34): Ja/Nein je Tätigkeit; erneutes Tippen auf die gewählte Antwort macht die Zeile wieder offen (unbekannt) */
+  if (t.dataset.wyn) { const [i, a] = t.dataset.wyn.split(':'), w = (S.logWork || [])[+i], b = curBike(); if (w) { drafts.touch('log'); const no = a === 'n'; if (!!w.no === no) S.logWork.splice(+i, 1); else { if (no) w.no = true; else delete w.no; } if (b) applyIvProposal(b); renderLogWork(); renderLogTasks(); dropEditPrev(); } return true; }
+  if (t.dataset.cwyn) { const [id, a] = t.dataset.cwyn.split(':'), no = a === 'n', list = S.logWork || [], k = list.findIndex(w => w.id === id); drafts.touch('log');
+    if (k >= 0 && !!list[k].no === no) list.splice(k, 1); else if (k >= 0) { if (no) list[k].no = true; else delete list[k].no; } else { const w = workEntry(id); if (no) w.no = true; S.logWork = list.concat([w]); }
+    renderLogWork(); dropEditPrev(); const btn = $('[data-cwyn="' + CSS.escape(t.dataset.cwyn) + '"]'); if (btn) btn.focus(); return true; }
+  if (t.id === 'lPartAdd') { const b = curBike(), sel = $('#lPartPick'), p = S.parts.find(x => x.id === sel.value); if (!b || !p) { toast('Wähl zuerst einen Lagerartikel.'); return true; }
+    if ((S.logParts || []).length >= MAX_LOG_PARTS) { toast('Höchstens ' + MAX_LOG_PARTS + ' Artikel je Eintrag.'); return true; }
+    const qty = fieldNum('lPartQty', 'Menge', {gt: 0, max: 99999}); drafts.touch('log'); S.logParts = (S.logParts || []).concat([{id: p.id, name: p.name, qty}]); sel.value = ''; $('#lPartQty').value = ''; renderLogMore(b); dropEditPrev(); return true; }
+  if (t.dataset.lprm != null) { const b = curBike(); drafts.touch('log'); (S.logParts || []).splice(+t.dataset.lprm, 1); if (b) renderLogMore(b); dropEditPrev(); return true; }
   if (t.dataset.wopenok) { S.logOpen = []; renderLogWork(); return true; }
   if (t.dataset.logedit) { const id = t.dataset.logedit; drafts.begin(() => openLogEdit(id)); return true; }
   if (t.id === 'lCancel') { if (!(S.ops.logForm && S.ops.logForm.saving)) { parkOp('logForm'); closeDraft('logForm'); } return true; }
@@ -2132,6 +2304,7 @@ export function onInput(t){
   }
   if ((t.id === 'lAt' || t.id === 'lDate') && S.ops.logForm) delete S.ops.logForm.confirmLow;
   if (t.dataset && t.dataset.wdetail != null) { const w = (S.logWork || [])[+t.dataset.wdetail]; if (w) w.detail = t.value.slice(0, 300); }
+  if (t.dataset && t.dataset.cwnote != null) { const w = (S.logWork || []).find(x => x.id === t.dataset.cwnote); if (w) w.detail = t.value.slice(0, 300); }
   if (t.id === 'lWorkSearch') { renderWorkResults(); return true; }
   if (S.logEditPrev && t.closest && t.closest('#logForm')) dropEditPrev();
   return false;
@@ -2141,6 +2314,7 @@ export function onChange(t){
   if (t.dataset && t.dataset.tyresel != null) { TY.sync(); return false; }   /* ab 1.9.0: Feld „eigene Angabe“ zeigen */
   if (beleg.onChange(t)) return true;   /* ab 1.6.0: Beleg übernehmen */
   if (teile.onChange(t)) return true;   /* ab 1.7.0: Teilehistorie */
+  if (sh.onChange(t)) return true;   /* ab 1.17.0: Unterlagen, besonderer Eintrag */
   /* Artikel aus einem Foto: offene Eingaben im Teileformular erst klären (Rückfrage), dann das Bild übernehmen */
   if (t.id === 'capCam' || t.id === 'capPick') { const file = t.files && t.files[0]; t.value = ''; if (file) drafts.begin(() => startCapture(file)); return true; }
   if (t.id === 'pImgFile') { const file = t.files && t.files[0]; t.value = ''; if (file) { stock.setImg(file); $('#pMore').open = true; partModeUi(); drafts.touch('part'); } return true; }
@@ -2161,7 +2335,8 @@ export function onChange(t){
   }
   if (t.id === 'lDate') { updateLogAtHint(); dropEditPrev(); return true; }
   if (t.id === 'lKind') { renderLogWork(); return true; }
-  if ((t.id === 'lPhoto' || t.id === 'lPhotoDrop') && S.logEditPrev) { dropEditPrev(); return true; }
+  if ((t.id === 'lPhoto' || t.id === 'lPhotoDrop' || t.id === 'lDocs') && S.logEditPrev) { dropEditPrev(); return true; }
+  if (t.dataset && t.dataset.ldocrm != null) { const d = (S.logDocs || [])[+t.dataset.ldocrm]; if (d) { drafts.touch('log'); d.drop = t.checked; const b = curBike(); if (b) renderLogMore(b); dropEditPrev(); } return true; }
   if (t.dataset && t.dataset.qiv) { const [i, id] = [+t.dataset.qiv.split(':')[0], t.dataset.qiv.split(':').slice(1).join(':')], x = S.pending && !S.pending.saving && S.pending.entries[i]; if (x) { x.ivMan = x.ivMan || {}; x.ivMan[id] = t.checked; x.tasks = t.checked ? Array.from(new Set(x.tasks.concat([id]))) : x.tasks.filter(y => y !== id); } return true; }
   if (t.dataset && t.dataset.qopen) { const [i, k] = t.dataset.qopen.split(':').map(Number), x = S.pending && !S.pending.saving && S.pending.entries[i]; if (x && x.open[k]) { x.open[k].pick = t.value; quickIv(x); renderQuick(); } return true; }
   if (t.dataset && t.dataset.chkon != null) { const it = S.checkDraft && S.checkDraft.items[+t.dataset.chkon]; if (it) it.on = t.checked; return true; }
@@ -2174,6 +2349,7 @@ export function onChange(t){
     return true;
   }
   if (t.id === 'abTpl') { const tp = TEMPLATES[t.value]; if (tp && tp.unit) $('#abUnit').value = tp.unit; return true; }
+  if (t.name === 'abKind') { addKindUi(); return true; }   /* ab 1.17.0 */
   if (t.id === 'ebBrand') {
     const br = BRANDS.find(x => x.n === t.value); if (br && t.value !== 'Andere') $('#ebColor').value = br.c;
     $('#ebOtherWrap').hidden = t.value !== 'Andere';
@@ -2191,6 +2367,8 @@ export async function onSubmit(f, busy){
   if (f.id === 'histForm') return teile.submit(busy);   /* ab 1.7.0: Teilehistorie */
   if (f.id === 'accForm') return zub.submit(busy);   /* ab 1.8.0: Zubehör */
   if (f.id === 'addBikeForm') { busy(true); await addBike(); return true; }
+  if (f.id === 'docForm') return sh.submitDoc(busy);   /* ab 1.17.0: eigene Unterlagen */
+  if (f.id === 'evForm') return sh.submitEvent(busy);   /* ab 1.17.0: Motortausch, Halterwechsel */
   if (f.id === 'manLinkForm') {
     /* Für das Motorrad, zu dem das Formular gehört (nicht ein inzwischen gewähltes anderes) */
     const b = S.bikes[f.dataset.bike] || null; if (!b) { toast('Dieses Motorrad gibt es nicht mehr. Der Link wurde nicht gespeichert.'); return true; }
@@ -2297,7 +2475,7 @@ export async function onSubmit(f, busy){
     if (r === 'ok') { if ((S.gen.partForm || 0) === g) closeDraft('partForm'); toast('Teil hinzugefügt.'); }
     return true;
   }
-  const own = ['hoursForm', 'doneForm', 'logForm', 'rideForm', 'setupForm', 'bikeForm', 'tcForm', 'oilForm', 'intForm', 'oemForm', 'meterForm'];
+  const own = ['hoursForm', 'doneForm', 'logForm', 'rideForm', 'setupForm', 'bikeForm', 'tcForm', 'oilForm', 'intForm', 'oemForm', 'meterForm', 'supForm'];
   if (!own.includes(f.id)) return false;
   const b = formBike(f); if (!b) return true;
   const lim = LIM[U(b)];
@@ -2347,18 +2525,20 @@ export async function onSubmit(f, busy){
     if (S.logEdit) { await saveLogEdit(b, busy); return true; }
     const kind = $('#lKind').value === 'note' ? 'note' : 'service';
     const tasks = kind === 'service' ? Array.from(S.logTasks).filter(id => (b.items || []).some(i => i.id === id)) : [];
-    const works = kind === 'service' ? (S.logWork || []).map(w => workEntry(w.id, w.name, w.detail, w.cat)) : [];
+    const works = kind === 'service' ? jaWork().map(w => workEntry(w.id, w.name, w.detail, w.cat)) : [];
+    const pv = proofValues(kind);   /* ab 1.17.0 (Issue #34): Service-Nachweis */
     const date = fieldDate('lDate', 'Datum', {req: true});
     const at = fieldNum('lAt', 'Stand', {min: 0, max: lim.cnt});
     const cost = fieldNum('lCost', 'Kosten', {min: 0, max: MAX_COST});
     const extra = str($('#lExtra').value).slice(0, 500), note = str($('#lNote').value).slice(0, 4000);
     if (kind === 'note' && tasks.length) throw new VErr($('#lKind'), 'Eine Notiz hat keine erledigten Wartungspunkte. Stell die Art auf „Wartung“ oder wähl die Punkte ab.');
     const file = $('#lPhoto').files && $('#lPhoto').files[0];
-    if (!tasks.length && !works.length && !extra && !note && cost == null && !file) { toast('Wähl eine Arbeit aus oder schreib etwas dazu.'); return true; }
+    if (!tasks.length && !works.length && !pv.skip.length && !extra && !note && cost == null && !file && !pv.docFiles.length) { toast('Wähl eine Arbeit aus oder schreib etwas dazu.'); return true; }
     if (kind === 'service' && (S.logOpen || []).length) { toast('Noch offen: ' + S.logOpen.map(x => '„' + x + '“').join(', ') + '. Wähl die tatsächlich erledigte Tätigkeit aus und tipp im Hinweis auf „Ist ausgewählt“.'); return true; }
     /* Vorgang, Erfassungszeit und Inhalt vor dem ersten await festlegen */
     const orig = kind === 'service' ? (S.logOrig || '') : '';
-    const sig = [kind, date, at, cost, extra, note, tasks.join(','), canon(works), orig, file ? file.name + ':' + file.size + ':' + file.lastModified : ''].join('|');
+    const sig = [kind, date, at, cost, extra, note, tasks.join(','), canon(works), orig, file ? file.name + ':' + file.size + ':' + file.lastModified : '',
+      canon([pv.svc, pv.skip, pv.by, pv.parts]), pv.docFiles.map(x => x.name + ':' + x.size + ':' + x.lastModified).join(',')].join('|');
     const o = opFor('logForm', b.id, 'log', null, sig); if (o.saving) return true;
     if (!o.payload && kind === 'service' && !lowCheck(o, b, date, at)) return true;
     if (!o.payload && !(await jumpOk(o, b, date, at, 'lAt'))) return true;
@@ -2368,16 +2548,22 @@ export async function onSubmit(f, busy){
     const r = await execOp('logForm', o, async () => {
       if (!o.payload) {
         /* Erster Versuch: Foto verkleinern und Nutzdaten einfrieren. Eine Wiederholung nutzt dasselbe Foto. */
-        let photo = null;
+        let photo = null, made = {docs: [], files: []};
         if (file) {
           try { const m = await makePhoto(file); photo = m.photo; o.files = m.files; }
           catch (e) { S.lastErr = e; o.quietFail = true; toast('Das Foto konnte nicht gelesen werden. Der Eintrag wurde nicht gespeichert.'); return 'fail'; }
         }
+        if (pv.docFiles.length) {
+          try { made = await makeDocs(pv.docFiles); o.files = (o.files || []).concat(made.files); }
+          catch (e) { S.lastErr = e; o.quietFail = true; if (o.files) cleanupFiles(o.files.map(x => x.id)); toast(e && e.code === 'too_big' ? 'Eine PDF ist größer als 40 MB. Der Eintrag wurde nicht gespeichert.' : 'Ein Beleg konnte nicht gelesen werden. Der Eintrag wurde nicht gespeichert.'); return 'fail'; }
+        }
         const cur = S.bikes[b.id]; if (!cur) return 'fail';
         o.payload = kind === 'note' ? noteDoc(cur, Object.assign({photo}, base)) : serviceDoc(cur, Object.assign({photo}, base));
+        if (kind === 'service') o.payload = canonDoc('log', Object.assign({}, o.payload, {svc: pv.svc, skip: pv.skip, by: pv.by, parts: pv.parts, docs: made.docs}));
         o.label = kind === 'note' ? 'Notiz' : 'Wartung ' + ((o.payload.work || []).map(w => w.name).concat(o.payload.taskNames).join(', ') || o.payload.extra || '');
       }
-      return store.sSetR('log', o.op, o.payload, o.files, {epoch: o.epoch});
+      if (kind === 'note') return store.sSetR('log', o.op, o.payload, o.files, {epoch: o.epoch});
+      return saveProof(b.id, o);
     });
     if (r === 'ok') { if ((S.gen.logForm || 0) === g) { closeDraft('logForm'); renderLogTasks(); updateLogAtHint(); } toast('Eingetragen.'); }
     return true;
@@ -2438,6 +2624,7 @@ export async function onSubmit(f, busy){
   if (f.id === 'bikeForm') { busy(true); if (await saveBikeEdit(b)) closeEdit('bike'); return true; }
   if (f.id === 'tcForm') { busy(true); if (await saveTC(b)) closeEdit('tc'); return true; }
   if (f.id === 'oilForm') { busy(true); if (await saveOil(b)) closeEdit('oil'); return true; }
+  if (f.id === 'supForm') { busy(true); if (await saveSup(b)) closeEdit('sup'); return true; }
   if (f.id === 'intForm') { busy(true); if (await saveInt(b)) closeEdit('int'); return true; }
   if (f.id === 'meterForm') { await saveMeter(b, busy); return true; }
   if (f.id === 'oemForm') { busy(true); if (S.oemDraft && S.oemDraft.bike !== b.id) { closeEdit('oem'); return true; } if (await saveOem(b)) closeEdit('oem'); return true; }
@@ -2470,7 +2657,7 @@ function registerDrafts(){
     discard: () => { parkOp('hoursForm'); closeDraft('hoursForm'); }, reveal: show('status')});
   drafts.register({key: 'done', label: 'Wartung abhaken', root: () => $('#doneForm'), isOpen: () => !!S.doneOpen, save: submitOf('doneForm'),
     discard: () => { parkOp('doneForm'); closeDraft('doneForm'); renderStatus(); }, reveal: show('status', 'c-items')});
-  drafts.register({key: 'log', label: 'Logbuch-Eintrag', root: () => $('#logForm'), extra: () => [S.logWork, Array.from(S.logTasks || []).sort(), S.logEdit ? S.logEdit.id : '', S.logOrig],
+  drafts.register({key: 'log', label: 'Eintrag in der Historie', root: () => $('#logForm'), extra: () => [S.logWork, Array.from(S.logTasks || []).sort(), S.logEdit ? S.logEdit.id : '', S.logOrig, S.logParts || [], (S.logDocs || []).map(d => !!d.drop)],
     isOpen: () => $('#logDetails').open, save: submitOf('logForm'), discard: () => { parkOp('logForm'); closeDraft('logForm'); }, reveal: show('log', 'logDetails', 'logDetails')});
   drafts.register({key: 'ride', label: 'Fahrt', root: () => $('#rideForm'), isOpen: () => $('#rideDetails').open, save: submitOf('rideForm'), discard: () => { parkOp('rideForm'); closeDraft('rideForm'); }, reveal: show('rides', 'rideDetails', 'rideDetails')});
   drafts.register({key: 'setup', label: 'Fahrwerk-Setup', root: () => $('#setupForm'), extra: () => S.editSetup || '', isOpen: () => $('#setupDetails').open, save: submitOf('setupForm'), discard: () => { parkOp('setupForm'); closeDraft('setupForm'); }, reveal: show('setup', 'setupDetails', 'setupDetails')});
@@ -2484,11 +2671,12 @@ function registerDrafts(){
     reveal: () => { const pid = $('#partForm').dataset.part; if (pid && S.parts.some(x => x.id === pid) && R.route.page === 'inventory' && R.route.part === pid) { const d = partDet(); if (d) d.open = true; return; } show('inventory', 'g-parts')(); }});
   drafts.register({key: 'meter', label: 'Zählerwechsel', root: () => $('#meterForm'), save: submitOf('meterForm'), discard: () => { parkOp('meterForm'); closeDraft('meterForm'); },
     isOpen: () => !!($('#g-meter') && $('#g-meter').open), close: () => { parkOp('meterForm'); closeDraft('meterForm'); $('#g-meter').open = false; }, reveal: show('vehicle', 'g-meter', 'g-meter')});
-  [['bike', 'Motorrad bearbeiten', 'bikeForm', 'g-bike'], ['tc', 'Reifen & Kette', 'tcForm', 'g-tc'], ['oil', 'Öle & Flüssigkeiten', 'oilForm', 'g-oil'], ['int', 'Wartungsintervalle', 'intForm', 'g-int'], ['oem', 'Herstellervorgaben', 'oemForm', 'oemBody']].forEach(([k, label, id, anchor]) => {
+  [['bike', 'Motorrad bearbeiten', 'bikeForm', 'g-bike'], ['tc', 'Reifen & Kette', 'tcForm', 'g-tc'], ['oil', 'Öle & Flüssigkeiten', 'oilForm', 'g-oil'], ['int', 'Wartungsintervalle', 'intForm', 'g-int'], ['oem', 'Herstellervorgaben', 'oemForm', 'oemBody'], ['sup', 'Betriebsmittel', 'supForm', 'g-sup']].forEach(([k, label, id, anchor]) => {
     drafts.register({key: 'edit-' + k, label, root: () => S.editing[k] ? $('#' + id) : null, extra: () => k === 'oem' && S.oemDraft ? S.oemDraft.rows.length : null, isOpen: () => !!S.editing[k],
-      save: async () => { const f = $('#' + id); if (!f) return true; await R.submitForm(f); return !S.editing[k]; }, discard: () => closeEdit(k), reveal: show(({oem:'manual',bike:'vehicle',tc:'components',oil:'vehicle',int:'maintenance'})[k], anchor)});
+      save: async () => { const f = $('#' + id); if (!f) return true; await R.submitForm(f); return !S.editing[k]; }, discard: () => closeEdit(k), reveal: show(({oem:'manual',bike:'vehicle',tc:'components',oil:'vehicle',int:'maintenance',sup:'vehicle'})[k], anchor)});
   });
-  drafts.register({key: 'add', label: 'Motorrad hinzufügen', root: () => $('#addBikeForm'), extra: () => S.addPhoto ? S.addPhoto.photo.id : '', save: submitOf('addBikeForm'), discard: () => closeDraft('addBikeForm')});
+  sh.register(show);   /* ab 1.17.0: Unterlage, besonderer Eintrag */
+  drafts.register({key: 'add', label: 'Fahrzeug hinzufügen', root: () => $('#addBikeForm'), extra: () => S.addPhoto ? S.addPhoto.photo.id : '', save: submitOf('addBikeForm'), discard: () => closeDraft('addBikeForm')});
   drafts.register({key: 'check', label: 'Checkliste anpassen', root: () => $('#checkForm'), extra: () => S.checkDraft ? S.checkDraft.items : null, isOpen: () => !!S.checkDraft, save: () => saveCheckEdit(), discard: () => closeCheckEdit(), reveal: show('status', 'c-check')});
   /* ab 1.2.1: Link zur Anleitung (gehört zu dem Motorrad, für das das Formular gezeichnet wurde) */
   drafts.register({key: 'manual', label: 'Link zur Anleitung', root: () => $('#manLinkForm'), isOpen: () => !!S.editing.manual, save: submitOf('manLinkForm'),

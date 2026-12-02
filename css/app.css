@@ -739,3 +739,41 @@ body.card-drag{-webkit-user-select:none;user-select:none}
 .pack-add .row input{flex:1 1 auto}
 .pack-add .row .btn{flex:0 0 auto}
 .pack-row:first-child{border-top:0}
+
+/* ---------- ab 1.17.0 (Issue #34): Serviceheft für Autos und Motorräder ---------- */
+.veh-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 0 14px;padding:4px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+.veh-tab{font:600 15px var(--f-body);min-height:44px;border:1px solid transparent;border-radius:var(--r-s);background:transparent;color:var(--ink);cursor:pointer;padding:8px 6px;overflow-wrap:anywhere}
+.veh-tab[aria-current="page"]{background:var(--accent);color:var(--on-accent)}
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg label{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:6px 14px;border:1px solid var(--line);border-radius:var(--r-s);background:var(--surface-2);cursor:pointer}
+.seg input{width:auto;min-height:0}
+.yn{display:inline-flex;gap:4px;flex:none}
+.yn .mini{min-width:52px}
+.yn .yn-y[aria-pressed="true"]{background:color-mix(in srgb,var(--ok) 30%,var(--surface-2));border-color:var(--ok)}
+.yn .yn-n[aria-pressed="true"]{background:color-mix(in srgb,var(--warn) 30%,var(--surface-2));border-color:var(--warn)}
+.car-work{display:grid;gap:12px;margin-bottom:8px}
+.cw-h{font-size:14px;margin:6px 0 4px;color:var(--muted)}
+.cw-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.cw-row .cw-name{min-width:0;overflow-wrap:anywhere;font-weight:600}
+.cw-row .cw-note{grid-column:1/-1;min-height:44px}
+.cw-row .cw-note:disabled{display:none}
+.work-row.no .work-name b{text-decoration:line-through;text-decoration-color:var(--muted)}
+.log-parts .mini-list li,.f .mini-list li{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.part-add-row{flex-wrap:wrap}
+.part-add-row select{flex:1 1 180px}
+.part-add-row input{flex:0 1 110px}
+.struck span{text-decoration:line-through}
+.more-box>summary,.f.more-box>summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.entry-docs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.entry.event .kind{background:color-mix(in srgb,var(--accent) 14%,var(--surface-2))}
+.hu-over{margin-left:6px}
+.kv dd.pre{white-space:pre-wrap}
+.doc-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.doc-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;align-items:center;border:1px solid var(--line);border-radius:var(--r-s);padding:8px 10px}
+.doc-row .doc-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+.doc-row .doc-main b{overflow-wrap:anywhere}
+.doc-row .doc-act{grid-column:1/-1;flex-wrap:wrap;gap:6px}
+.doc-row .doc-act .mini.armed{white-space:normal}
+.doc-thumb{width:56px;height:56px;object-fit:cover;border-radius:var(--r-s);border:1px solid var(--line)}
+.reg-head{margin-top:6px}
+.sup-row .grid3{gap:8px}

@@ -6,6 +6,7 @@ import {sortedItems, pillText, STATE_RANK} from './domain.js';
 import {isISO, todayISO} from './util.js';
 import * as st from './stats.js';
 import * as T from './tracks.js';
+import {isCar} from './vehicle.js';
 
 /* ---------- Inhalte ---------- */
 const bikesOf = () => bikeList();
@@ -18,7 +19,7 @@ export function dueOf(){
   const bikes = bikesOf(), ord = new Map(bikes.map((b, i) => [b.id, i]));
   bikes.forEach(b => {
     const items = sortedItems(b);
-    if (!items.length) { out.none++; return; }
+    if (!items.length) { if (!isCar(b)) out.none++; return; }   /* ab 1.17.0: Autos haben bewusst keine Wartungsintervalle */
     items.forEach(x => {
       out.total++;
       if (x.st.s === 'unk') out.unknown++;

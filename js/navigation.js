@@ -7,6 +7,7 @@ import {slotsOf, validSlots, DEFAULT_SLOTS} from './preferences.js';
 import {$, $$, icon, SECTIONS, toast, errText} from './ui.js';
 import {esc, canon} from './util.js';
 import {R} from './registry.js';
+import {isCar, BIKE_ONLY} from './vehicle.js';
 
 const LABELS = {home:'Garage',inventory:'Lager',stats:'Auswertung',tracks:'Strecken',packing:'Packliste',data:'Einstellungen',help:'Hilfe',navigation:'Menü anpassen',...Object.fromEntries(SECTIONS)};
 const SHORT = {components:'Verbaut',vehicle:'Fahrzeug',maintenance:'Intervalle'};
@@ -36,29 +37,37 @@ export function renderNavigation(){
   if (b) picker.value = b.id;
   const links = '<span class="context-section">' + esc(LABELS[section] || 'Übersicht') + '</span><button class="mini" type="button" data-destination="more">Bereiche öffnen</button>';
   if ($('#bikeSectionLinks').innerHTML !== links) $('#bikeSectionLinks').innerHTML = links;
+  /* ab 1.17.0 (Issue #34): die drei Einstiege des Fahrzeugs */
+  $$('#vehTabs [data-destination]').forEach(x => x.setAttribute('aria-current', page === 'bike' && x.dataset.destination === section ? 'page' : 'false'));
 }
 
 export const pickedBike = () => (S.picked && S.bikes[S.picked]) || null;
+/* ab 1.17.0 (Issue #34): Strecken und Packliste gehören zu den Motorrädern. Stehen nur Autos in der Garage, entfallen sie unter
+   „Mehr“; mit einem Motorrad sind sie wieder da. Direkte Links, eine gewählte Leistenbelegung und eine gespeicherte Packliste bleiben. */
+export const onlyCars = () => { const all = bikeList(); return all.length > 0 && all.every(isCar); };
 function showMore(){
   const onBike = R.route.page === 'bike', b = onBike ? curBike() : pickedBike();   /* ab 1.7.3: auch auf Lager/Einstellungen das gewählte Motorrad */
-  $('#moreBody').innerHTML = '<h3>Racebook</h3><div class="menu-grid">' + button('home') + button('inventory') + button('stats') + button('tracks') + button('packing') + '</div>'
+  $('#moreBody').innerHTML = '<h3>Racebook</h3><div class="menu-grid">' + button('home') + button('inventory') + button('stats') + (onlyCars() ? '' : button('tracks') + button('packing')) + '</div>'
     + '<h3>' + esc(b ? titleOf(b) : 'Am Motorrad') + '</h3>' + (!b ? '<p class="hint">Beim Öffnen wählst du das Motorrad.</p>' : !onBike ? '<p class="hint" id="moreBikeHint">Öffnet die Bereiche dieses Motorrads. Ein anderes wählst du in der Garage.</p>' : '')
-    + '<div class="menu-grid">' + SECTIONS.map(([id,label]) => button(id,label)).join('') + '</div>'
+    + '<div class="menu-grid">' + SECTIONS.filter(([id]) => !(isCar(b) && BIKE_ONLY.includes(id))).map(([id,label]) => button(id,label)).join('') + '</div>'
     + '<h3>App</h3><div class="menu-grid">' + button('data') + button('navigation') + button('help') + '</div>';
   $('#moreDlg').showModal(); renderNavigation();
 }
 function chooseBike(section){
   const bikes = bikeList();
   if (!bikes.length) { toast('Leg zuerst ein Motorrad in der Garage an.'); R.go({page:'home'}); return; }
-  if (R.route.page === 'bike' && S.bikes[R.route.bike]) { R.go({page:'bike',bike:R.route.bike,section}); return; }
+  /* ab 1.17.0 (Issue #34): Fahrten, Setup und Wartungsintervalle gibt es nur bei Motorrädern */
+  const carOnly = id => isCar(S.bikes[id]) && BIKE_ONLY.includes(section);
+  if (R.route.page === 'bike' && S.bikes[R.route.bike]) { if (carOnly(R.route.bike)) { toast(LABELS[section] + ' gibt es nur bei Motorrädern.'); return; } R.go({page:'bike',bike:R.route.bike,section}); return; }
   /* ab 1.7.3 (Issue #14): das zuletzt geöffnete Motorrad bleibt über Lager und Einstellungen hinweg gewählt; nur ohne gültige
      Auswahl (z. B. frisches Profil, Motorrad entfernt) wird gefragt */
   const kept = pickedBike();
+  if (kept && carOnly(kept.id)) { toast(LABELS[section] + ' gibt es nur bei Motorrädern. Wähl in der Garage ein Motorrad.'); return; }
   if (kept) { R.go({page:'bike',bike:kept.id,section}); return; }
-  if (bikes.length === 1) { R.go({page:'bike',bike:bikes[0].id,section}); return; }
+  if (bikes.length === 1) { if (carOnly(bikes[0].id)) { toast(LABELS[section] + ' gibt es nur bei Motorrädern.'); return; } R.go({page:'bike',bike:bikes[0].id,section}); return; }
   target = section;
   $('#navPickHint').textContent = LABELS[section] + ' öffnen für:';
-  $('#navPickList').innerHTML = bikes.map(b => '<button class="btn" type="button" data-navbike="' + esc(b.id) + '">' + icon('bike') + esc(titleOf(b)) + '</button>').join('');
+  $('#navPickList').innerHTML = bikes.filter(b => !(isCar(b) && BIKE_ONLY.includes(section))).map(b => '<button class="btn" type="button" data-navbike="' + esc(b.id) + '">' + icon('bike') + esc(titleOf(b)) + '</button>').join('');
   $('#navPickDlg').showModal();
 }
 function openDestination(id){

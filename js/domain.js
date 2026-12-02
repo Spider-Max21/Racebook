@@ -10,7 +10,9 @@ import {tracksOf, nameOf, TRACK_MAX, LAYOUT_MAX, LAP_NOTE_MAX, MAX_LAPS, LAP_MAX
 import {S, COLLS, bikeList, curBike, U, bikeName} from './state.js';
 import {parseWork, ivProposal, workPos, workEntry} from './work.js';
 import {CAT_KEYS} from './label.js';
+import {cleanVehicle, cleanLogExtra, needsV20, hasV20Bike, hasV20Log} from './vehicle.js';
 export {COLLS};
+export {needsV20, hasV20Bike, hasV20Log};
 
 /* ---------- Konstanten ---------- */
 /* Checkliste „Vor der Fahrt“: Standardliste. Die IDs c0–c8 entsprechen den Positionen der festen Liste bis 1.1.2
@@ -26,7 +28,8 @@ export const WEATHER = ['sonnig','bewölkt','Nieselregen','Regen','staubig','kal
 export const FLUIDS = [['motor','Motoröl'],['fork','Gabelöl'],['coolant','Kühlflüssigkeit'],['brake','Bremsflüssigkeit'],['airfilter','Luftfilteröl'],['chain','Kettenspray']];
 export const MONTHS = ['J','F','M','A','M','J','J','A','S','O','N','D'];
 export const NUMW = {ein:1,eine:1,einer:1,einen:1,eins:1,zwei:2,drei:3,vier:4,'fünf':5,fuenf:5,sechs:6,sieben:7,acht:8,neun:9,zehn:10,elf:11,'zwölf':12,halbe:0.5,anderthalb:1.5,eineinhalb:1.5,zweieinhalb:2.5,dreieinhalb:3.5};
-export const LOG_KINDS = ['service','tire','chain','note','reading','meter'];
+/* ab 1.17.0 (Issue #34): 'event' = besonderer Eintrag der Historie (Motortausch, Halterwechsel; js/vehicle.js) */
+export const LOG_KINDS = ['service','tire','chain','note','reading','meter','event'];
 /* Kategorien der Tätigkeiten (ab 1.2.0) */
 export const WORK_CATS = ['wartung', 'pflege', 'umbau', 'einstellung'];
 /* Rückfrage vor dem Speichern, wenn ein Stand um mehr als so viel über dem bisherigen liegt */
@@ -71,8 +74,13 @@ export const ZIP_FORMAT = 'racebook-backup';
    verwerfen; deshalb lehnt es Version 18 ab.
    Ab 1.16.0 Version 19, wenn eine Packliste gespeichert ist (packing, Issue #32). 1.15.x würde sie beim Einlesen still verwerfen;
    deshalb lehnt es Version 19 ab.
+   Ab 1.17.0 Version 20, wenn ein Fahrzeug Typ, Stammdaten, Betriebsmittel oder Unterlagen aus Issue #34 hat oder die Historie
+   einen Service-Nachweis mit Nummer, Art, „Nein“, durchgeführt von, Artikeln oder Belegen, einen besonderen Eintrag (Motortausch,
+   Halterwechsel) oder einen Zählerwechsel mit Grund enthält (js/vehicle.js). 1.16.0 würde ein Auto als Motorrad einlesen und
+   diese Angaben still verwerfen; deshalb lehnt es Version 20 ab. Eine Packliste allein ergibt weiterhin Version 19.
    Ohne solche Einträge schreibt die App weiter Version 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 bzw. 18. */
-export const ZIP_VERSION = 19;
+export const ZIP_VERSION = 20;
+export const ZIP_VERSION_V19 = 19;
 export const ZIP_VERSION_V18 = 18;
 export const ZIP_VERSION_V17 = 17;
 export const ZIP_VERSION_V16 = 16;
@@ -315,6 +323,7 @@ export function cleanBike(x, strict, where){
     ...(x.acc != null ? {acc: cleanAcc(x.acc, h)} : {}),
     ...(x.laps != null ? {laps: cleanLaps(x.laps, h)} : {}),
     ...vinPart(x.vin, h),
+    ...cleanVehicle(x, h),   /* ab 1.17.0 (Issue #34): Fahrzeugtyp, Stammdaten, Betriebsmittel, Unterlagen – nur wenn benutzt */
     oem: {rows: h.a(oem.rows, 'Herstellervorgaben').filter(r => r && typeof r === 'object').slice(0, 50).map(r => ({when: h.s(r.when, 'Herstellervorgabe', {max:60}), what: h.s(r.what, 'Herstellervorgabe', {max:300})})), note: h.s(oem.note, 'Hinweis', {max:2000}), sourceTitle: h.s(oem.sourceTitle, 'Quelle', {max:200}), sourceUrl: safeUrl(oem.sourceUrl)},
     manual
   };
@@ -517,15 +526,17 @@ export function cleanDoc(coll, x, strict, where){
     if (x.fix != null) { const fx = cleanFix(x.fix, h); if (fx) d.fix = fx; }
     /* ab 1.2.0: work = tatsächlich erledigte Tätigkeiten [{id, name, cat, detail}] (getrennt von tasks = betroffene
        Wartungsintervalle), orig = Originaleingabe des Schnell-Eintrags, edited = Zeitpunkt der letzten Bearbeitung */
-    if (x.work != null) d.work = h.a(x.work, 'Tätigkeiten').slice(0, 40).map((w, i) => {
-      if (!w || typeof w !== 'object' || Array.isArray(w)) { h.fail('Tätigkeit ' + (i + 1), 'ist ungültig.'); return null; }
-      const id = h.id(w.id, 'Tätigkeit ' + (i + 1) + ' (ID)'), name = h.s(w.name, 'Tätigkeit ' + (i + 1), {req: true, max: 120});
+    const workOf = (w, wn) => {
+      if (!w || typeof w !== 'object' || Array.isArray(w)) { h.fail(wn, 'ist ungültig.'); return null; }
+      const id = h.id(w.id, wn + ' (ID)'), name = h.s(w.name, wn, {req: true, max: 120});
       if (!id || !name) return null;
-      return {id, name, cat: h.one(w.cat, 'Tätigkeit ' + (i + 1) + ' (Kategorie)', WORK_CATS, 'wartung'), detail: h.s(w.detail, 'Tätigkeit ' + (i + 1) + ' (Angaben)', {max: 300})};
-    }).filter(Boolean);
+      return {id, name, cat: h.one(w.cat, wn + ' (Kategorie)', WORK_CATS, 'wartung'), detail: h.s(w.detail, wn + ' (Angaben)', {max: 300})};
+    };
+    if (x.work != null) d.work = h.a(x.work, 'Tätigkeiten').slice(0, 40).map((w, i) => workOf(w, 'Tätigkeit ' + (i + 1))).filter(Boolean);
     if (x.orig != null) d.orig = h.s(x.orig, 'Originaleingabe', {max: 4000});
     if (x.edited != null) { const t = h.n(x.edited, 'Bearbeitet', {int: true, min: 0}); if (t != null) d.edited = t; }
-    return d;
+    /* ab 1.17.0 (Issue #34): Service-Nachweis, besondere Einträge, Grund eines Zählerwechsels – nur wenn benutzt */
+    return cleanLogExtra(d, x, h, workOf);
   }
   if (coll === 'rides') {
     const o = {bike, date: h.d(x.date, 'Datum', {req:true}) || '', track: h.s(x.track, 'Strecke', {max:120}),
@@ -1217,8 +1228,11 @@ export function fileRefs(next){
   Object.values(next.bikes || {}).forEach(b => {
     if (b.photo) { add(b.photo.id, 'Foto von ' + bikeLabel(b)); add(b.photo.thumbId, 'Vorschaubild von ' + bikeLabel(b)); }
     if (b.manual && b.manual.kind === 'pdf') add(b.manual.fileId, 'Anleitung „' + (b.manual.name || 'PDF') + '“ von ' + bikeLabel(b));
+    /* ab 1.17.0: eigene Unterlagen */
+    (Array.isArray(b.docs) ? b.docs : []).forEach(d => { if (d && d.kind === 'file') { add(d.fileId, 'Unterlage „' + (d.name || 'Datei') + '“ von ' + bikeLabel(b)); add(d.thumbId, 'Vorschaubild der Unterlage „' + (d.name || 'Datei') + '“'); } });
   });
-  Object.values(next.log || {}).forEach(l => { add(l.photoId, 'Foto im Logbuch vom ' + fmtDate(l.date)); add(l.thumbId, 'Vorschaubild im Logbuch vom ' + fmtDate(l.date)); });
+  Object.values(next.log || {}).forEach(l => { add(l.photoId, 'Foto im Logbuch vom ' + fmtDate(l.date)); add(l.thumbId, 'Vorschaubild im Logbuch vom ' + fmtDate(l.date));
+    (Array.isArray(l.docs) ? l.docs : []).forEach((d, i) => { if (d) { add(d.id, 'Beleg ' + (i + 1) + ' zum Nachweis vom ' + fmtDate(l.date)); add(d.thumbId, 'Vorschaubild von Beleg ' + (i + 1) + ' vom ' + fmtDate(l.date)); } }); });
   Object.values(next.defects || {}).forEach(d => (d.photos || []).forEach((p, i) => { add(p.id, 'Foto ' + (i + 1) + ' zum Mangel „' + d.title + '“'); add(p.thumbId, 'Vorschaubild ' + (i + 1) + ' zum Mangel „' + d.title + '“'); }));
   Object.values(next.parts || {}).forEach(p => { if (p && p.photo) { add(p.photo.id, 'Bild zum Artikel „' + p.name + '“'); add(p.photo.thumbId, 'Vorschaubild zum Artikel „' + p.name + '“'); } });
   /* Ab 1.6.0: Belegbilder der Einkäufe (ein Bild kann zu mehreren Einkäufen gehören) */
@@ -1291,6 +1305,7 @@ export function validateZipJson(d){
   if (d.version < 12 && teile.some(hasV12Part)) throw new Error('Die Sicherung ist beschädigt (Einkäufe aus Rechnungsfotos in einer Sicherung vor Version 12).');
   if (d.version < 17 && d.dashboard != null) throw new Error('Die Sicherung ist beschädigt (Auswahl der Startseite in einer Sicherung vor Version 17).');
   if (d.version < 18 && (Array.isArray(d.motorraeder) ? d.motorraeder : []).some(hasV18Bike)) throw new Error('Die Sicherung ist beschädigt (Fahrgestellnummer in einer Sicherung vor Version 18).');
+  if (d.version < 20 && ((Array.isArray(d.motorraeder) ? d.motorraeder : []).some(hasV20Bike) || logs.some(hasV20Log))) throw new Error('Die Sicherung ist beschädigt (Fahrzeugtyp, Serviceheft-Angaben oder Unterlagen in einer Sicherung vor Version 20).');
   if (d.version < 19 && d.packing != null) throw new Error('Die Sicherung ist beschädigt (Packliste in einer Sicherung vor Version 19).');
   const navigation = navigationOf(d.navigation);
   const tracks = tracksOf(d.tracks);

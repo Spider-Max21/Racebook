@@ -7,6 +7,7 @@
    Gleiche Regeln für das Formular „Neuer Eintrag“, das Bearbeiten und den Schnell-Eintrag (offline, ohne KI).
    Keine Oberfläche, kein Speicher. */
 import {str, reEsc} from './util.js';
+import {CAR_WORK} from './vehicle.js';
 
 export const CATS = [['wartung', 'Wartung'], ['pflege', 'Pflege & Kontrolle'], ['umbau', 'Umbau & Teilewechsel'], ['einstellung', 'Einstellungen']];
 export const catName = c => (CATS.find(x => x[0] === c) || CATS[0])[1];
@@ -77,6 +78,9 @@ export const WORK = [
   {id: 'idle', name: 'Leerlauf eingestellt', cat: 'einstellung', kw: 'gemisch vergaser'}
 ];
 export const WORK_BY = {}; WORK.forEach(w => { WORK_BY[w.id] = w; });
+/* ab 1.17.0 (Issue #34): Tätigkeiten im Nachweis eines Autos – nachschlagbar (Name, Kategorie), aber nicht in der Motorrad-Suche
+   und ohne Wartungsintervall */
+CAR_WORK.forEach(w => { WORK_BY[w.id] = w; });
 /* Wartungspunkte der Vorlagen (IDs wie in domain.TEMPLATES) */
 export const TPL_ITEMS = ['oil', 'air', 'chain', 'plug', 'valves', 'fork', 'shock', 'piston', 'coolant', 'brake', 'gear', 'reed', 'silencer', 'pads'];
 

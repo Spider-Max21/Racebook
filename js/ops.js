@@ -144,6 +144,8 @@ export function payloadFiles(p){
   if (p.manual && typeof p.manual === 'object') ids.push(p.manual.fileId);
   if (Array.isArray(p.photos)) p.photos.forEach(x => { if (x) ids.push(x.id, x.thumbId); });
   if (p.doc && typeof p.doc === 'object') ids.push(p.doc.id, p.doc.thumbId);   /* ab 1.6.0: Belegbild einer Übernahme */
+  /* ab 1.17.0: Belege eines Nachweises ({id, thumbId}) bzw. eigene Unterlagen eines Fahrzeugs ({fileId, thumbId}) */
+  if (Array.isArray(p.docs)) p.docs.forEach(x => { if (x && typeof x === 'object') ids.push(x.id && !x.kind ? x.id : '', x.fileId, x.thumbId); });
   return ids.filter(validId);
 }
 /* Alles, was offene, ungeklärte oder vorbereitete Vorgänge noch brauchen könnten */

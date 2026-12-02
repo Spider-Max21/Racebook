@@ -22,6 +22,7 @@ import * as drafts from './drafts.js';
 import * as nav from './navigation.js';
 import * as points from './points.js';
 import * as filebk from './filebackup.js';
+import {sectionFor} from './vehicle.js';
 
 /* ---------- Darstellung ---------- */
 function applyTheme(){
@@ -82,7 +83,7 @@ function renderChrome(){
   /* ab 1.7.2 (Issue #12): auf der Motorrad-Seite oben der geöffnete Bereich, darunter das Motorrad als Kontext */
   const sec = p === 'bike' && b ? (SECTION_LABEL[R.route.section] || SECTION_LABEL.status) : '';
   const bikeCtx = p === 'bike' && b ? bike.titleOf(b) + (b.nickname ? ' · ' + ((b.brand || '') + ' ' + (b.model || '')).trim() : '') : '';
-  const t = p === 'bike' && b ? sec : p === 'data' ? 'Einstellungen' : p === 'inventory' ? 'Lager' : p === 'stats' ? 'Auswertung' : p === 'tracks' ? 'Strecken' : p === 'packing' ? 'Packliste' : p === 'navigation' ? 'Menü anpassen' : p === 'dashboard' ? 'Startseite anpassen' : p === 'help' ? 'Hilfe' : p === 'add' ? 'Motorrad hinzufügen' : '';
+  const t = p === 'bike' && b ? sec : p === 'data' ? 'Einstellungen' : p === 'inventory' ? 'Lager' : p === 'stats' ? 'Auswertung' : p === 'tracks' ? 'Strecken' : p === 'packing' ? 'Packliste' : p === 'navigation' ? 'Menü anpassen' : p === 'dashboard' ? 'Startseite anpassen' : p === 'help' ? 'Hilfe' : p === 'add' ? 'Fahrzeug hinzufügen' : '';
   title.hidden = !t;
   /* ab 1.7.3 (Issue #14): auf Lager, Einstellungen, Menü und Hilfe klein das gewählte Motorrad (Bereiche über „Mehr“ und die untere
      Leiste öffnen dieses); das Lager bleibt der gemeinsame Bestand aller Motorräder, nichts wird danach gefiltert */
@@ -152,6 +153,7 @@ function openDraftCount(skipSetup){
   if (!$('#hoursForm').hidden) n++;
   if (S.doneOpen) n++;
   if (open('logDetails') || open('rideDetails') || (!skipSetup && open('setupDetails')) || open('defectDetails')) n++;
+  if (open('docsDetails') || open('evDetails')) n++;   /* ab 1.17.0: Unterlage, besonderer Eintrag (Befund P1 aus PR #37) */
   if (S.defEdit || S.defDone || S.pending || S.adding || S.addPhoto || counter.fixOpen()) n++;
   if (Object.values(S.editing || {}).some(Boolean)) n++;
   if ($('#pName') && $('#pName').value) n++;
@@ -224,6 +226,8 @@ function renderAll(){
 function applyRoute(r){
   if (S.mode === 'ready' && r.page === 'bike') {
     if (!S.bikes[r.bike]) { toast('Dieses Motorrad gibt es auf diesem Gerät nicht.'); navigate({page: 'home'}, {replace: true}); return; }
+    /* ab 1.17.0 (Issue #34): Fahrten, Setup und Wartungsintervalle gibt es nur bei Motorrädern – bei einem Auto zur Übersicht */
+    if (sectionFor(S.bikes[r.bike], r.section) !== r.section) { toast((SECTION_LABEL[r.section] || 'Dieser Bereich') + ' gibt es nur bei Motorrädern.'); navigate({page: 'bike', bike: r.bike, section: 'status'}, {replace: true}); return; }
     bike.setBike(r.bike);
     S.section = r.section;
     pickedSet(r.bike);   /* ab 1.7.3 (Issue #14): bewusst geöffnet → bleibt gewählt, auch über Lager und Einstellungen */

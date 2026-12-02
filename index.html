@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Racebook</title>
-<meta name="description" content="Wartungsheft für Motorräder: Wartung, Fahrten, Fahrwerk-Setups und Mängel. Alles bleibt auf deinem Gerät.">
+<meta name="description" content="Wartungs- und Serviceheft für Motorräder und Autos: Wartung, Historie, Unterlagen, Fahrten, Fahrwerk-Setups und Mängel. Alles bleibt auf deinem Gerät.">
 <meta name="theme-color" content="#16191D">
 <meta name="color-scheme" content="dark light">
 <meta name="mobile-web-app-capable" content="yes">
@@ -39,7 +39,9 @@
   <!-- MOTORRAD -->
   <section id="v-bike" class="view" hidden aria-labelledby="barTitle">
     <!-- ab 1.7.2 (Issue #12): kein eigener Knopf „Meine Garage“ mehr über dem Inhalt; Garage steht fest vorn in der unteren Leiste -->
-    <div class="bike-context card"><label for="contextBike">Aktuelles Motorrad</label><select id="contextBike" data-nodirty></select><div class="bike-section-links" id="bikeSectionLinks" aria-label="Bereiche dieses Motorrads"></div></div>
+    <div class="bike-context card"><label for="contextBike">Aktuelles Fahrzeug</label><select id="contextBike" data-nodirty></select><div class="bike-section-links" id="bikeSectionLinks" aria-label="Bereiche dieses Fahrzeugs"></div></div>
+    <!-- ab 1.17.0 (Issue #34): drei feste Einstiege je Fahrzeug; die übrigen Bereiche bleiben unter „Mehr“ -->
+    <nav class="veh-tabs" id="vehTabs" aria-label="Einstiege dieses Fahrzeugs"><button class="veh-tab" type="button" data-destination="status">Übersicht</button><button class="veh-tab" type="button" data-destination="log">Historie</button><button class="veh-tab" type="button" data-destination="manual">Unterlagen</button></nav>
     <div id="banner" class="banner" hidden></div>
 
     <section id="v-status" class="sub">
@@ -64,7 +66,17 @@
         </form>
       </div>
 
-      <div class="card">
+      <!-- ab 1.17.0 (Issue #34): Stammdaten-Kurzinfo, HU und Betriebsmittel; bearbeitet wird unter Fahrzeugdaten -->
+      <div class="card" id="c-veh">
+        <div class="card-h"><h2>Fahrzeug</h2><button class="link" type="button" data-goto="vehicle" data-anchor="g-bike">Fahrzeugdaten</button></div>
+        <div id="vehSum"></div>
+      </div>
+      <div class="card" id="c-sup" hidden>
+        <div class="card-h"><h2>Betriebsmittel</h2><button class="link" type="button" data-goto="vehicle" data-anchor="g-oil" id="supSumGo">Bearbeiten</button></div>
+        <div id="supSum"></div>
+      </div>
+
+      <div class="card" id="c-quick">
         <div class="card-h"><h2>Schnell-Eintrag</h2><span class="tag">ohne Internet</span></div>
         <form id="quickForm" class="stack">
           <label for="quickText" class="hint plain">Schreib oder diktier, was du gemacht hast. Zum Diktieren tippst du aufs Mikrofon deiner Tastatur.</label>
@@ -96,7 +108,7 @@
         <div class="row" style="margin-top:10px"><button class="mini" type="button" data-goto="defects" data-anchor="defectDetails" data-open="1">Mangel erfassen</button><button class="mini" type="button" data-goto="defects">Alle Mängel</button></div>
       </div>
 
-      <div class="card">
+      <div class="card" id="c-mount">
         <div class="card-h"><h2>Montiert</h2><button class="link" type="button" data-goto="components" data-anchor="g-tc">Ändern</button></div>
         <div id="mountSum"></div>
       </div>
@@ -132,16 +144,21 @@
 
     <!-- LOGBUCH -->
     <section id="v-log" class="sub" hidden>
-      <h2 class="sr">Logbuch</h2>
+      <h2 class="sr">Historie</h2>
       <details class="card form-card" id="logDetails">
-        <summary><h2 id="logFormTitle">Neuer Eintrag</h2></summary>
+        <summary><h2 id="logFormTitle">Arbeit eintragen</h2></summary>
         <form id="logForm" class="grid">
           <p class="warnbox full" id="lConflict" role="alert" hidden></p>
           <div class="f full"><label for="lKind">Art</label><select id="lKind"><option value="service">Wartung (erledigte Arbeit)</option><option value="note">Notiz (nichts erledigt)</option></select></div>
           <div class="f"><label for="lDate">Datum</label><input type="date" id="lDate"></div>
           <div class="f"><label for="lAt" id="lAtLabel">Stand (h)</label><input id="lAt" inputmode="decimal" autocomplete="off"></div>
           <p class="hint full" id="lAtHint" hidden></p>
-          <fieldset class="f full plainset work-set" id="lWorkSet"><legend class="lbl">Erledigte Tätigkeiten</legend>
+          <!-- ab 1.17.0 (Issue #34): Service-Nachweis – Nummer je Fahrzeug, Art, Ja/Nein je Tätigkeit -->
+          <div class="f full" id="lSvcWrap"><label for="lSvc">Art des Service</label><select id="lSvc"><option value="">keine Angabe</option><option value="main">Hauptservice</option><option value="inter">Zwischenservice</option></select></div>
+          <p class="hint full" id="lNoHint"></p>
+          <fieldset class="f full plainset work-set" id="lWorkSet"><legend class="lbl" id="lWorkLbl">Tätigkeiten</legend>
+            <p class="hint" id="lWorkHint">Ja = erledigt, Nein = bewusst nicht gemacht. Was offen bleibt, gilt als unbekannt und wird nicht als erledigt gezählt.</p>
+            <div id="lCarWork" class="car-work" hidden></div>
             <div id="lWork" class="work-list"></div>
             <div id="lWorkPick" class="chips work-pick" role="group" aria-label="Häufige Tätigkeiten und Favoriten"></div>
             <div class="f"><label for="lWorkSearch">Tätigkeit suchen oder eingeben</label><input id="lWorkSearch" autocomplete="off" placeholder="z. B. Kolben, Speichen, Radsatz" data-nodirty></div>
@@ -151,11 +168,38 @@
           <div class="f full"><label for="lExtra">Weitere Arbeiten (frei)</label><input id="lExtra" autocomplete="off" placeholder="z. B. Bremsbeläge hinten getauscht"></div>
           <div class="f"><label for="lCost">Kosten (€)</label><input id="lCost" inputmode="decimal" autocomplete="off"></div>
           <div class="f" id="lPhotoWrap"><label for="lPhoto" id="lPhotoLbl">Foto</label><input type="file" id="lPhoto" accept="image/*"><label class="check" id="lPhotoDropWrap" hidden><input type="checkbox" id="lPhotoDrop"><span>Vorhandenes Foto entfernen</span></label></div>
-          <div class="f full"><label for="lNote">Notiz</label><textarea id="lNote" rows="2"></textarea></div>
+          <div class="f full"><label for="lNote">Notiz</label><textarea id="lNote" rows="2" placeholder="Reparaturen, sonstige Arbeiten oder Anmerkungen"></textarea></div>
+          <details class="f full more-box" id="lMore"><summary>Weitere Angaben <span class="hint">durchgeführt von, verwendete Artikel, Belege und Fotos</span></summary>
+            <div class="grid">
+              <div class="f full"><label for="lBy">Durchgeführt von</label><input id="lBy" maxlength="120" autocomplete="off" placeholder="z. B. selbst oder Name der Werkstatt"></div>
+              <div class="f full"><span class="lbl" id="lPartsLbl">Verwendete Lagerartikel</span><div id="lParts" class="log-parts" aria-labelledby="lPartsLbl"></div>
+                <div class="row part-add-row"><label class="sr" for="lPartPick">Lagerartikel</label><select id="lPartPick" data-nodirty></select><label class="sr" for="lPartQty">Menge</label><input id="lPartQty" inputmode="decimal" autocomplete="off" placeholder="Menge" data-nodirty><button class="mini" type="button" id="lPartAdd">Hinzufügen</button></div>
+                <p class="hint">Nur zur Dokumentation: Der Lagerbestand bleibt unverändert, und es entstehen keine zusätzlichen Kosten.</p></div>
+              <div class="f full"><label for="lDocs">Belege und Fotos (Bilder oder PDF, mehrere)</label><input type="file" id="lDocs" accept="image/*,application/pdf" multiple><div id="lDocsKeep"></div></div>
+            </div>
+          </details>
           <details class="f full orig" id="lOrigWrap" hidden><summary>Originaleingabe</summary><p id="lOrig"></p></details>
           <div class="full" id="lPreview" hidden></div>
           <div class="f full row"><button class="btn primary" type="submit" id="lSave">Eintragen</button><button class="btn ghost" type="button" id="lCancel" hidden>Abbrechen</button></div>
         </form>
+      </details>
+      <!-- ab 1.17.0 (Issue #34): besondere Einträge der Historie -->
+      <details class="card form-card" id="evDetails">
+        <summary><h2>Besonderer Eintrag</h2></summary>
+        <form id="evForm" class="grid" novalidate>
+          <p class="warnbox full" id="evMsg" role="alert" hidden></p>
+          <div class="f full"><label for="evKind">Art</label><select id="evKind"><option value="engine">Motortausch</option><option value="owner">Halterwechsel</option></select></div>
+          <div class="f"><label for="evDate">Datum</label><input type="date" id="evDate"></div>
+          <div class="f" data-ev="engine"><label for="evOld" id="evOldLbl">Stand alter Motor</label><input id="evOld" inputmode="decimal" autocomplete="off"></div>
+          <div class="f" data-ev="engine"><label for="evNew" id="evNewLbl">Stand neuer Motor</label><input id="evNew" inputmode="decimal" autocomplete="off"></div>
+          <div class="f" data-ev="owner" hidden><label for="evKm" id="evKmLbl">Stand</label><input id="evKm" inputmode="decimal" autocomplete="off"></div>
+          <div class="f" data-ev="owner" hidden><label for="evName">Name (optional)</label><input id="evName" maxlength="80" autocomplete="off"></div>
+          <div class="f full" data-ev="engine"><label for="evBy">Durchgeführt von</label><input id="evBy" maxlength="120" autocomplete="off"></div>
+          <div class="f full"><label for="evNote">Anmerkungen</label><textarea id="evNote" rows="2"></textarea></div>
+          <p class="hint full" id="evHint"></p>
+          <div class="f full row"><button class="btn primary" type="submit" id="evSave">Eintragen</button></div>
+        </form>
+        <p class="hint">Einen getauschten Tacho trägst du unter Fahrzeugdaten → Zählerwechsel ein.</p>
       </details>
       <div class="stats" id="logStats"></div>
       <div class="card">
@@ -283,6 +327,8 @@
             <div class="f full"><label for="mDate">Ersetzt am</label><input type="date" id="mDate"></div>
             <div class="f"><label for="mOld" id="mOldLbl">Alter Zähler zuletzt (h)</label><input id="mOld" inputmode="decimal" autocomplete="off"></div>
             <div class="f"><label for="mNew" id="mNewLbl">Neuer Zähler zeigt (h)</label><input id="mNew" inputmode="decimal" autocomplete="off" value="0"></div>
+            <div class="f"><label for="mWhy">Grund (optional)</label><input id="mWhy" maxlength="200" autocomplete="off" placeholder="z. B. Tacho defekt"></div>
+            <div class="f"><label for="mBy">Durchgeführt von (optional)</label><input id="mBy" maxlength="120" autocomplete="off"></div>
             <p class="hint full">Nur ausfüllen, wenn der Zähler wirklich ausgetauscht wurde. Weißt du den letzten Stand des alten Zählers nicht, lass das Feld leer, dann gilt der berechnete. Gesamtlaufleistung und bisherige Wartungen bleiben erhalten.</p>
             <div class="f full"><button class="btn primary" type="submit">Zählerwechsel speichern</button></div>
           </form>
@@ -292,6 +338,12 @@
       <div class="card" id="g-oil">
         <div class="card-h"><h2>Öle &amp; Flüssigkeiten</h2><button class="link" type="button" data-edit="oil">Bearbeiten</button></div>
         <div id="oilBody"></div>
+      </div>
+      <!-- ab 1.17.0 (Issue #34): Betriebsmittel und technische Merkliste eines Autos, je Zeile optional mit Lagerartikel -->
+      <div class="card" id="g-sup" hidden>
+        <div class="card-h"><h2>Betriebsmittel</h2><button class="link" type="button" data-edit="sup">Bearbeiten</button></div>
+        <p class="hint">Nur deine eigenen Angaben, zum Beispiel aus Rechnung oder Unterlagen. Racebook ergänzt keine Werte oder Füllmengen.</p>
+        <div id="supBody"></div>
       </div>
     </section>
 
@@ -329,12 +381,30 @@
       </div>
     </section>
 
-    <!-- HANDBUCH -->
+    <!-- UNTERLAGEN (bis 1.16.0 „Handbuch“) -->
     <section id="v-manual" class="sub" hidden>
-      <h2 class="sr">Handbuch</h2>
+      <h2 class="sr">Unterlagen</h2>
       <div class="card">
         <div class="card-h"><h2>Bedienungsanleitung</h2></div>
         <div id="manBody"></div>
+      </div>
+      <!-- ab 1.17.0 (Issue #34): eigene Unterlagen je Fahrzeug (Dateien und Links), optional mit einem Nachweis verknüpft -->
+      <div class="card" id="g-docs">
+        <div class="card-h"><h2>Eigene Unterlagen</h2><span class="tag" id="docsCount"></span></div>
+        <p class="hint">Eigene Anleitungen, Rechnungen, Fotos oder Links zu diesem Fahrzeug. Dateien bleiben auf diesem Gerät und gehören zur Sicherung; Links öffnen sich nur mit Internet.</p>
+        <div id="docsList"></div>
+        <details class="form-card" id="docsDetails">
+          <summary><h3>Unterlage hinzufügen</h3></summary>
+          <form id="docForm" class="grid" novalidate>
+            <p class="warnbox full" id="docMsg" role="alert" hidden></p>
+            <div class="f full"><label for="docName">Bezeichnung</label><input id="docName" maxlength="120" autocomplete="off" placeholder="z. B. Werkstatthandbuch, Rechnung Bremsen"></div>
+            <div class="f full"><label for="docKind">Art</label><select id="docKind"><option value="file">Datei (PDF oder Bild)</option><option value="link">Link</option></select></div>
+            <div class="f full" id="docFileWrap"><label for="docFile">Datei</label><input type="file" id="docFile" accept="image/*,application/pdf"></div>
+            <div class="f full" id="docUrlWrap" hidden><label for="docUrl">Link</label><input id="docUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://"></div>
+            <div class="f full"><label for="docLog">Gehört zu (optional)</label><select id="docLog"></select></div>
+            <div class="f full row"><button class="btn primary" type="submit" id="docSave">Hinzufügen</button></div>
+          </form>
+        </details>
       </div>
       <div class="card">
         <div class="card-h"><h2>Herstellervorgaben</h2><button class="link" type="button" data-edit="oem">Bearbeiten</button></div>
@@ -345,7 +415,7 @@
   </section>
 
   <!-- MOTORRAD HINZUFÜGEN -->
-  <section id="v-add" class="view" hidden aria-label="Motorrad hinzufügen"><div id="addBike"></div></section>
+  <section id="v-add" class="view" hidden aria-label="Fahrzeug hinzufügen"><div id="addBike"></div></section>
 
   <section id="v-inventory" class="view" hidden aria-labelledby="inventoryTitle">
     <h1 class="page-h" id="inventoryTitle">Lager</h1>

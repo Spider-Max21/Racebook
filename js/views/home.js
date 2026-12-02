@@ -3,7 +3,8 @@
    ../blocks.js); ohne eigene Auswahl wie bisher Zusammenfassung und Motorräder.
    Zustände stehen immer als Text da; fehlt die Grundlage, wirkt nichts „in Ordnung“.
    Stunden und Kilometer werden nie zusammengezählt; keine Kosten pro Stunde. */
-import {esc, fmt, fmtDate} from '../util.js';
+import {esc, fmt, fmtDate, isISO, todayISO} from '../util.js';
+import {isCar, huState} from '../vehicle.js';
 import {S, bikeList, bikeName, U} from '../state.js';
 import {bikeStatus, garageSummary, brandOf, STATE_TEXT} from '../domain.js';
 import {$, $$, imgTag, hydrate, icon, toast, errText, parseRoute} from '../ui.js';
@@ -27,9 +28,11 @@ export function bikeCard(b, ord){
   const sub = [b.nickname ? bikeName(b) : '', b.year ? 'Baujahr ' + b.year : ''].filter(Boolean).join(', ');
   const photo = b.photo
     ? imgTag(b.photo.thumbId || b.photo.id, '', 'bc-img')
-    : '<span class="bc-ph">' + icon('bike') + '<span>' + esc(brandLabel(b)) + '</span></span>';
+    : '<span class="bc-ph">' + icon(isCar(b) ? 'car' : 'bike') + '<span>' + esc(brandLabel(b)) + '</span></span>';
   let next;
-  if (st.state === 'none') next = '<span class="bc-next-v">Keine Wartungspunkte angelegt</span>';
+  /* ab 1.17.0 (Issue #34): ein Auto hat keine Wartungsintervalle; die Karte nennt die nächste HU, falls eingetragen */
+  if (isCar(b)) next = isISO(b.hu) ? '<span class="bc-next-l">Nächste HU</span><span class="bc-next-v">' + esc(fmtDate(b.hu)) + (huState(b, todayISO()) === 'over' ? ' <span class="t-bad">überschritten</span>' : '') + '</span>' : '<span class="bc-next-v">Auto · Serviceheft</span>';
+  else if (st.state === 'none') next = '<span class="bc-next-v">Keine Wartungspunkte angelegt</span>';
   else if (st.next) next = '<span class="bc-next-l">Nächste Wartung</span><span class="bc-next-v"><b>' + esc(st.next.name) + '</b>: <span class="t-' + st.next.s + '">' + esc(st.next.text) + '</span></span>';
   else next = '<span class="bc-next-l">Nächste Wartung</span><span class="bc-next-v">unbekannt, es fehlt die Grundlage</span>';
   const unkNote = st.unknown && st.state !== 'unk' ? '<span class="bc-unk">' + plural(st.unknown, 'Punkt', 'Punkte') + ' ohne Grundlage</span>' : '';
@@ -42,7 +45,7 @@ export function bikeCard(b, ord){
     + '<span class="bc-count"><span class="plate sm">' + (cur == null ? '–' : fmt(cur)) + '<small>' + u + '</small></span><span class="bc-count-l">' + (cur == null ? 'Stand unbekannt' : (st.off ? 'Zähleranzeige' : (u === 'km' ? 'Kilometerstand' : 'Betriebsstunden')))
     + (st.off && st.tot != null ? '<span class="bc-total">Gesamt ' + fmt(st.tot) + ' ' + u + '</span>' : '') + '</span></span>'
     + '<span class="bc-next">' + next + '</span>'
-    + '<span class="bc-foot"><span class="state st-' + st.state + '">' + icon(st.state === 'none' ? 'none' : st.state) + esc(st.text) + '</span>' + unkNote
+    + '<span class="bc-foot">' + (isCar(b) ? '<span class="state st-none">' + icon('car') + 'Auto</span>' : '<span class="state st-' + st.state + '">' + icon(st.state === 'none' ? 'none' : st.state) + esc(st.text) + '</span>') + unkNote
     + '<span class="bc-defs' + (st.defects ? ' has' : '') + '">' + icon('defects') + esc(defs) + '</span></span>'
     + '</span></a>'
     + (ord ? '<button class="bc-move" type="button" data-cardmenu="' + esc(b.id) + '" aria-haspopup="dialog" aria-label="Reihenfolge ändern: ' + esc(titleOf(b)) + ', Position ' + (ord.i + 1) + ' von ' + ord.n + '">' + icon('more') + '</button>' : '')
@@ -52,7 +55,7 @@ export function bikeCard(b, ord){
 function summaryHTML(sum){
   const extra = [sum.soon ? plural(sum.soon, 'Wartungspunkt ist', 'Wartungspunkte sind') + ' bald fällig.' : '', sum.check ? 'Bei ' + plural(sum.check, 'Wartungspunkt', 'Wartungspunkten') + ' passt der Stand nicht zusammen (Wartungsstand prüfen).' : '', sum.unknown ? 'Bei ' + plural(sum.unknown, 'Wartungspunkt', 'Wartungspunkten') + ' fehlt die Grundlage (Stand oder Datum).' : ''].filter(Boolean).join(' ');
   return '<section class="summary" aria-label="Zusammenfassung">'
-    + '<div class="sum"><b>' + sum.bikes + '</b><span>' + (sum.bikes === 1 ? 'Motorrad' : 'Motorräder') + '</span></div>'
+    + '<div class="sum"><b>' + sum.bikes + '</b><span>' + (bikeList().some(isCar) ? (sum.bikes === 1 ? 'Fahrzeug' : 'Fahrzeuge') : sum.bikes === 1 ? 'Motorrad' : 'Motorräder') + '</span></div>'
     + '<div class="sum' + (sum.overdue ? ' is-bad' : '') + '"><b>' + sum.overdue + '</b><span>Wartung überfällig</span></div>'
     + '<div class="sum' + (sum.defects ? ' is-warn' : '') + '"><b>' + sum.defects + '</b><span>' + (sum.defects === 1 ? 'offener Mangel' : 'offene Mängel') + '</span></div>'
     + '</section>' + (extra ? '<p class="sum-note">' + esc(extra) + '</p>' : '');
@@ -147,7 +150,7 @@ export function renderHome(){
   if (!bikes.length) {
     if (v8) parts.push('<section class="card migrate"><h2>Daten der bisherigen Version gefunden</h2><p>Auf diesem Gerät liegen Racebook-Daten aus der bisherigen Version: ' + esc(countText(S.v8.draft.counts)) + '.</p><p class="hint">Sie werden vor der Übernahme geprüft. Die alten Daten bleiben unverändert erhalten, bis du sie selbst entfernst.</p><div class="row"><button class="btn primary" type="button" id="migrateStart">Prüfen und übernehmen</button></div></section>');
     parts.push('<section class="card empty-garage"><h2>Noch keine Motorräder</h2><p>Leg dein erstes Motorrad an oder spiel eine Sicherung ein, zum Beispiel aus der bisherigen Racebook-App in Claude.</p>'
-      + '<div class="row"><button class="btn primary" type="button" id="addBikeBtn">' + icon('plus') + 'Motorrad hinzufügen</button><a class="btn" href="#/daten" data-nav="data">Sicherung einspielen</a></div></section>');
+      + '<div class="row"><button class="btn primary" type="button" id="addBikeBtn">' + icon('plus') + 'Fahrzeug hinzufügen</button><a class="btn" href="#/daten" data-nav="data">Sicherung einspielen</a></div></section>');
     el.innerHTML = parts.join('');
     return;
   }
@@ -163,7 +166,7 @@ export function renderHome(){
     parts.push('<h2 class="sr">Motorräder</h2><ul class="cards" id="bikeCards">' + cards.map((b, i) => bikeCard(b, multi ? {i, n: bikes.length} : null)).join('') + '</ul>');
     if (multi) parts.push('<p class="hint reorder-hint" id="reorderHint">Reihenfolge ändern: Karte lange drücken und ziehen – oder die drei Punkte an der Karte antippen.</p>');
     parts.push('<p class="sr" aria-live="polite" id="orderLive">' + esc(S.orderMsg || '') + '</p>');
-    parts.push('<section class="actions" aria-label="Aktionen"><button class="btn" type="button" id="addBikeBtn">' + icon('plus') + 'Motorrad hinzufügen</button></section>');
+    parts.push('<section class="actions" aria-label="Aktionen"><button class="btn" type="button" id="addBikeBtn">' + icon('plus') + 'Fahrzeug hinzufügen</button></section>');
   });
   parts.push('<p class="dash-edit"><button class="btn ghost" type="button" id="dashEditBtn" data-nav="dashboard">' + icon('sort') + 'Startseite anpassen</button></p>');
   el.innerHTML = parts.join('');

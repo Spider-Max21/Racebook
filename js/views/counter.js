@@ -4,7 +4,7 @@
    - Tippfehler berichtigen: Vorschau mit allen betroffenen Einträgen und den Auswirkungen auf die Wartung;
      gespeichert wird alles in einem Vorgang, nur wenn sich der Stand des Motorrads seit der Vorschau nicht geändert hat
    - Zählerwechsel unter Fahrzeugdaten → Stundenzähler (Kilometerzähler): Anzeige und Gesamtlaufleistung getrennt */
-import {esc, fmt, uid, v2, todayISO, fmtDate} from '../util.js';
+import {esc, fmt, uid, v2, todayISO, fmtDate, str} from '../util.js';
 import {S, U} from '../state.js';
 import {LIM, derive, curOf, totOf, offOf, posAt, jumpText, fixPlan, fixResult, fixCandidate, canonDoc, meterSegments} from '../domain.js';
 import * as store from '../store.js';
@@ -284,13 +284,15 @@ export async function saveMeter(b, busy){
   const date = fieldDate('mDate', 'Datum', {req: true});
   let old = fieldNum('mOld', 'Alter Zähler', {min: 0, max: lim});
   const nv = fieldNum('mNew', 'Neuer Zähler', {req: true, min: 0, max: lim});
-  const o = opFor('meterForm', b.id, 'log', null, [date, old, nv].join('|')); if (o.saving) return;
+  /* ab 1.17.0 (Issue #34): Tachotausch mit Grund und „durchgeführt von“ (optional) */
+  const why = str($('#mWhy') ? $('#mWhy').value : '').slice(0, 200), by = str($('#mBy') ? $('#mBy').value : '').slice(0, 120);
+  const o = opFor('meterForm', b.id, 'log', null, [date, old, nv, why, by].join('|')); if (o.saving) return;
   if (!o.payload) {
     const pd = posAt(b.id, date, o.created).disp;
     if (old == null) { if (pd == null) throw new VErr($('#mOld'), 'Trag den letzten Stand des alten Zählers ein.'); old = pd; }
     else if (pd != null && old < pd - 0.005) throw new VErr($('#mOld'), 'Das ist weniger als der letzte bekannte Stand (' + fmt(pd, 2) + ' ' + u + '). Prüf die Eingabe oder lass das Feld leer.');
     if (!(await jumpOk(o, b, date, old, 'mOld', pd))) return;
-    o.payload = canonDoc('log', {bike: b.id, kind: 'meter', date, at: old, atAuto: false, meterNew: nv, tasks: [], taskNames: [], extra: '', title: '', cost: null, note: '', created: o.created});
+    o.payload = canonDoc('log', {bike: b.id, kind: 'meter', date, at: old, atAuto: false, meterNew: nv, tasks: [], taskNames: [], extra: '', title: '', cost: null, note: '', created: o.created, why, by});
     o.label = meterName(b) + ' ersetzt';
   }
   const g = S.gen.meterForm || 0;

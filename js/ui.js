@@ -126,6 +126,7 @@ const P = {
   unk: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7"/><path d="M12 17h.01"/>',
   chk: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/><path d="M10.5 7.5v3.5"/><path d="M10.5 13.5h.01"/>',
   none: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
+  car: '<path d="M3 16v-4l2.2-5h13.6L21 12v4z"/><path d="M3 12h18"/><circle cx="7" cy="16.5" r="2"/><circle cx="17" cy="16.5" r="2"/>',   /* ab 1.17.0 */
   bike: '<circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5l4-7h5l4 7M9.5 9.5L8 6H5.5M14.5 9.5l1.5-3.5h2.5"/>',
   share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
@@ -140,7 +141,8 @@ const P = {
 export const icon = (n, cls) => '<svg class="ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + (P[n] || '') + '</svg>';
 
 /* ---------- Navigation ---------- */
-export const SECTIONS = [['status', 'Übersicht'], ['defects', 'Mängel'], ['log', 'Logbuch'], ['rides', 'Fahrten'], ['setup', 'Setup'], ['components', 'Verbaute Teile'], ['vehicle', 'Fahrzeugdaten'], ['maintenance', 'Wartungsintervalle'], ['manual', 'Handbuch']];
+/* ab 1.17.0 (Issue #34): „Logbuch“ heißt Historie, „Handbuch“ heißt Unterlagen (Kennungen und Adressen bleiben) */
+export const SECTIONS = [['status', 'Übersicht'], ['defects', 'Mängel'], ['log', 'Historie'], ['rides', 'Fahrten'], ['setup', 'Setup'], ['components', 'Verbaute Teile'], ['vehicle', 'Fahrzeugdaten'], ['maintenance', 'Wartungsintervalle'], ['manual', 'Unterlagen']];
 /* Strecke in einer Adresse: wie ../tracks.js trackKey (Leerzeichen zusammengefasst, Groß-/Kleinschreibung egal) */
 const T_KEY = s => String(s).replace(/\s+/g, ' ').trim().toLocaleLowerCase('de');
 export function parseRoute(h){
