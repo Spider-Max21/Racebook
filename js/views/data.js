@@ -89,8 +89,8 @@ function pointsHTML(){
 /* ab 1.11.0 (Issue #18 Teil 2): Sicherungsdatei außerhalb des App-Speichers, nur wo der Browser selbst in eine gewählte Datei schreiben kann */
 /* Sicherbarer Bestand: Motorräder, Lagerartikel oder persönliche Einstellungen (Menübelegung, Lieblingsstrecken, Auswahl der Startseite).
    Ab 1.14.0 überall gleich (Herunterladen, Sicherungsdatei, Einspielen), Prüfbefund P2 in PR #28. */
-const hasData = () => bikeList().length > 0 || S.parts.length > 0 || !!S.navigation || !!S.tracks || !!S.dashboard;
-const emptyDraft = d => !d.counts.bikes && !d.counts.parts && !d.navigation && !d.tracks && !d.dashboard;
+const hasData = () => bikeList().length > 0 || S.parts.length > 0 || !!S.navigation || !!S.tracks || !!S.dashboard || !!S.packing;   /* ab 1.16.0: Packliste */
+const emptyDraft = d => !d.counts.bikes && !d.counts.parts && !d.navigation && !d.tracks && !d.dashboard && !d.packing;
 function fileHTML(){
   const f = S.fileBk || {state: filebk.supported() ? 'loading' : 'unsupported'};
   const has = hasData();
@@ -144,11 +144,12 @@ function previewHTML(d){
     + '<dt>Menü</dt><dd>' + (d.navigation ? 'Persönliche Belegung wird übernommen' : 'Standardbelegung') + '</dd>'
     + (d.tracks ? '<dt>Lieblingsstrecken</dt><dd>' + esc(d.tracks.fav.length === 1 ? '1 markierte Strecke' : d.tracks.fav.length + ' markierte Strecken') + '</dd>' : '')   /* ab 1.13.0 */
     + (d.dashboard ? '<dt>Startseite</dt><dd>Persönliche Auswahl wird übernommen</dd>' : '')   /* ab 1.14.0 */
+    + (d.packing ? '<dt>Packliste</dt><dd>' + esc(d.packing.items.length === 1 ? '1 Eintrag' : d.packing.items.length + ' Einträge') + ', ' + esc(d.packing.items.filter(x => x.done).length + ' abgehakt') + '</dd>' : '')   /* ab 1.16.0 */
     + '<dt>Dateien</dt><dd>' + (d.files || []).length + (fileSize ? ' (' + fmtSize(fileSize) + ')' : '') + '</dd></dl>'
     + (d.orphanCount ? '<p class="warnbox"><b>' + (d.orphanCount === 1 ? 'Ein Eintrag gehört' : d.orphanCount + ' Einträge gehören') + ' zu keinem Motorrad</b> (aus einer früheren Version). Sie werden ohne Motorrad übernommen und danach hier unter „Einträge ohne Motorrad“ zum Zuordnen oder Löschen angezeigt.</p>' : '')
     + (d.missing && d.missing.length ? '<div class="warnbox"><b>Nicht übernommen werden ' + d.missing.length + ' Anhänge:</b><ul class="miss">' + d.missing.map(m => '<li>' + esc(typeof m === 'string' ? m : m.where + ': ' + m.what) + '</li>').join('') + '</ul>'
       + (d.source === 'zip' ? 'Sie fehlten schon beim Erstellen der Sicherung.' : 'Diese Dateien liegen im Speicher der Claude-App und sind nicht in der Sicherung enthalten. Lade sie bei Bedarf hier neu hoch (Fahrzeugdaten → Foto, Handbuch → PDF).') + '</div>' : '')
-    + (empty ? '<p class="warnbox"><b>Diese Sicherung enthält keine Motorräder, Lagerartikel oder persönlichen Einstellungen (Menü, Lieblingsstrecken, Startseite).</b> Sie wird nicht eingespielt, damit deine Garage nicht geleert wird.</p>'
+    + (empty ? '<p class="warnbox"><b>Diese Sicherung enthält keine Motorräder, Lagerartikel oder persönlichen Einstellungen (Menü, Lieblingsstrecken, Startseite, Packliste).</b> Sie wird nicht eingespielt, damit deine Garage nicht geleert wird.</p>'
       : '<p class="warnbox">Die Sicherung ersetzt alle Daten auf diesem Gerät (jetzt: ' + esc(countText(cur)) + '). ' + (cur.bikes ? 'Der jetzige Stand wird vorher als Sicherheitskopie aufbewahrt und lässt sich wiederherstellen.' : 'Die Garage auf diesem Gerät ist leer.') + '</p>')
     + '<div class="row">' + (cur.bikes && !empty ? '<button class="btn" type="button" id="exportBefore">' + icon('save') + 'Aktuellen Stand vorher herunterladen</button>' : '')
     + (empty ? '' : '<button class="btn primary" type="button" id="importDo"' + (S.importBusy ? ' disabled' : '') + '>' + (S.importBusy ? 'Wird eingespielt …' : (d.source === 'v8-local' ? 'Übernehmen' : 'Alle Daten ersetzen')) + '</button>')

@@ -726,3 +726,16 @@ body.card-drag{-webkit-user-select:none;user-select:none}
 .dash-row .check label{display:flex;flex-direction:column;gap:2px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
 .dash-row .check label .hint{font-size:13px;color:var(--muted);font-weight:400}
 .dash-row.is-off label b{color:var(--muted)}
+/* Packliste (ab 1.16.0, Issue #32): Zeilen wie „Vor der Fahrt“, je Zeile „Löschen“; lange Namen brechen um */
+.pack-list{list-style:none;margin:0;padding:0}
+.pack-row{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line)}
+.pack-row .check{flex:1;min-width:0;border-top:0}
+.pack-row .check span{min-width:0;overflow-wrap:anywhere}
+.pack-row .mini{flex:0 0 auto}
+.pack-row .mini.armed{white-space:normal;max-width:7em;padding:6px 10px;line-height:1.2}
+.pack-add{margin-top:12px;display:flex;flex-direction:column;gap:6px}
+.pack-add label{font-weight:600}
+.pack-add .row{flex-wrap:nowrap}
+.pack-add .row input{flex:1 1 auto}
+.pack-add .row .btn{flex:0 0 auto}
+.pack-row:first-child{border-top:0}

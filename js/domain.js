@@ -5,6 +5,7 @@ import {esc, pad, str, fmt, eur, uid, clone, reEsc, validId, safeUrl, parseNum, 
   fromDayNum, shiftDate, addMonths, fmtDate, hexRgb, rgbHex, mixHex, lum, contrast, towards, onColor, canon, same, subOf, MAX_BUYS} from './util.js';
 import {navigationOf} from './preferences.js';
 import {dashboardOf} from './dashboard.js';
+import {packingOf} from './packing.js';
 import {tracksOf, nameOf, TRACK_MAX, LAYOUT_MAX, LAP_NOTE_MAX, MAX_LAPS, LAP_MAX_MS, TURNS_MAX} from './tracks.js';
 import {S, COLLS, bikeList, curBike, U, bikeName} from './state.js';
 import {parseWork, ivProposal, workPos, workEntry} from './work.js';
@@ -68,8 +69,11 @@ export const ZIP_FORMAT = 'racebook-backup';
    Einlesen still verwerfen; deshalb lehnt es Version 17 ab.
    Ab 1.15.0 Version 18, wenn ein Motorrad eine Fahrgestellnummer hat (vin, Issue #7). 1.14.x würde sie beim Einlesen still
    verwerfen; deshalb lehnt es Version 18 ab.
-   Ohne solche Einträge schreibt die App weiter Version 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 bzw. 17. */
-export const ZIP_VERSION = 18;
+   Ab 1.16.0 Version 19, wenn eine Packliste gespeichert ist (packing, Issue #32). 1.15.x würde sie beim Einlesen still verwerfen;
+   deshalb lehnt es Version 19 ab.
+   Ohne solche Einträge schreibt die App weiter Version 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 bzw. 18. */
+export const ZIP_VERSION = 19;
+export const ZIP_VERSION_V18 = 18;
 export const ZIP_VERSION_V17 = 17;
 export const ZIP_VERSION_V16 = 16;
 export const ZIP_VERSION_V15 = 15;
@@ -125,6 +129,8 @@ export const needsV17 = dashboard => !!dashboard;
 /* ab 1.15.0 (Issue #7): Fahrgestellnummer am Motorrad (vin) */
 export const hasV18Bike = b => !!b && typeof b === 'object' && typeof b.vin === 'string' && b.vin !== '';
 export const needsV18 = next => Object.values((next && next.bikes) || {}).some(hasV18Bike);
+/* ab 1.16.0 (Issue #32): gespeicherte Packliste (meta 'packing'); ohne Datensatz gilt die Grundausstattung */
+export const needsV19 = packing => !!packing;
 export const needsV16 = (next, tracks) => !!tracks || Object.values((next && next.bikes) || {}).some(hasV16Bike) || Object.values((next && next.rides) || {}).some(hasV16Ride);
 /* Bereiche, deren Einträge zu einem Motorrad gehören; Teile auch zu 'both' */
 export const DEP_COLLS = ['log', 'rides', 'setups', 'defects', 'parts'];
@@ -1285,9 +1291,11 @@ export function validateZipJson(d){
   if (d.version < 12 && teile.some(hasV12Part)) throw new Error('Die Sicherung ist beschädigt (Einkäufe aus Rechnungsfotos in einer Sicherung vor Version 12).');
   if (d.version < 17 && d.dashboard != null) throw new Error('Die Sicherung ist beschädigt (Auswahl der Startseite in einer Sicherung vor Version 17).');
   if (d.version < 18 && (Array.isArray(d.motorraeder) ? d.motorraeder : []).some(hasV18Bike)) throw new Error('Die Sicherung ist beschädigt (Fahrgestellnummer in einer Sicherung vor Version 18).');
+  if (d.version < 19 && d.packing != null) throw new Error('Die Sicherung ist beschädigt (Packliste in einer Sicherung vor Version 19).');
   const navigation = navigationOf(d.navigation);
   const tracks = tracksOf(d.tracks);
   const dashboard = dashboardOf(d.dashboard);
+  const packing = packingOf(d.packing);   /* ab 1.16.0 */
   const map = {}; COLLS.forEach(k => { map[k] = d[KEYS[k]]; });
   const next = strictCollections(map);
   const orphans = strictOrphans(d.verwaist, next);
@@ -1314,7 +1322,7 @@ export function validateZipJson(d){
   fileRefs(all).forEach((what, id) => { if (seen.has(id)) needed.add(id); else if (known.has(id)) missing.push(what); else broken.push(what); });
   if (broken.length) throw new Error('In der Sicherung fehlen Anhänge: ' + broken.join('; ') + '.');
   const meta = d.stand && typeof d.stand === 'object' ? d.stand : {};
-  return {next, navigation, tracks, dashboard, orphans, missing, files: files.filter(f => needed.has(f.id)), needed, source: 'zip', version: d.version,
+  return {next, navigation, tracks, dashboard, packing, orphans, missing, files: files.filter(f => needed.has(f.id)), needed, source: 'zip', version: d.version,
     exported: typeof d.exportiert === 'string' ? d.exportiert : '', changeSeq: Number.isInteger(meta.changeSeq) ? meta.changeSeq : null};
 }
 

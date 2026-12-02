@@ -16,6 +16,7 @@ import * as data from './views/data.js';
 import * as stats from './views/stats.js';
 import * as tracks from './views/tracks.js';
 import * as dash from './views/startseite.js';
+import * as pack from './views/packing.js';
 import * as counter from './views/counter.js';
 import * as drafts from './drafts.js';
 import * as nav from './navigation.js';
@@ -32,7 +33,7 @@ function applyTheme(){
 applyTheme();
 
 /* ---------- Seiten ---------- */
-const PAGES = ['home', 'bike', 'inventory', 'stats', 'tracks', 'navigation', 'dashboard', 'data', 'help', 'add', 'error'];
+const PAGES = ['home', 'bike', 'inventory', 'stats', 'tracks', 'packing', 'navigation', 'dashboard', 'data', 'help', 'add', 'error'];
 function showPage(p){
   PAGES.forEach(x => { const el = $('#v-' + x); if (el) el.hidden = x !== p; });
   $('#tabs').hidden = p === 'error';
@@ -81,15 +82,15 @@ function renderChrome(){
   /* ab 1.7.2 (Issue #12): auf der Motorrad-Seite oben der geöffnete Bereich, darunter das Motorrad als Kontext */
   const sec = p === 'bike' && b ? (SECTION_LABEL[R.route.section] || SECTION_LABEL.status) : '';
   const bikeCtx = p === 'bike' && b ? bike.titleOf(b) + (b.nickname ? ' · ' + ((b.brand || '') + ' ' + (b.model || '')).trim() : '') : '';
-  const t = p === 'bike' && b ? sec : p === 'data' ? 'Einstellungen' : p === 'inventory' ? 'Lager' : p === 'stats' ? 'Auswertung' : p === 'tracks' ? 'Strecken' : p === 'navigation' ? 'Menü anpassen' : p === 'dashboard' ? 'Startseite anpassen' : p === 'help' ? 'Hilfe' : p === 'add' ? 'Motorrad hinzufügen' : '';
+  const t = p === 'bike' && b ? sec : p === 'data' ? 'Einstellungen' : p === 'inventory' ? 'Lager' : p === 'stats' ? 'Auswertung' : p === 'tracks' ? 'Strecken' : p === 'packing' ? 'Packliste' : p === 'navigation' ? 'Menü anpassen' : p === 'dashboard' ? 'Startseite anpassen' : p === 'help' ? 'Hilfe' : p === 'add' ? 'Motorrad hinzufügen' : '';
   title.hidden = !t;
   /* ab 1.7.3 (Issue #14): auf Lager, Einstellungen, Menü und Hilfe klein das gewählte Motorrad (Bereiche über „Mehr“ und die untere
      Leiste öffnen dieses); das Lager bleibt der gemeinsame Bestand aller Motorräder, nichts wird danach gefiltert */
-  const kept = (p === 'inventory' || p === 'stats' || p === 'tracks' || p === 'data' || p === 'navigation' || p === 'help') ? nav.pickedBike() : null;
+  const kept = (p === 'inventory' || p === 'stats' || p === 'tracks' || p === 'packing' || p === 'data' || p === 'navigation' || p === 'help') ? nav.pickedBike() : null;
   const sub = bikeCtx || (kept ? 'Gewähltes Motorrad: ' + bike.titleOf(kept) : '');
   title.innerHTML = t ? '<span class="bt-main">' + escHTML(t) + '</span>' + (sub ? '<span class="bt-sub">' + escHTML(sub) + '</span>' : '') : '';
   const chip = $('#backupChip');
-  const has = (bikeList().length > 0 || S.parts.length > 0 || !!S.navigation || !!S.tracks || !!S.dashboard) && S.mode === 'ready';
+  const has = (bikeList().length > 0 || S.parts.length > 0 || !!S.navigation || !!S.tracks || !!S.dashboard || !!S.packing) && S.mode === 'ready';
   chip.hidden = !has || p === 'data';
   if (has) {
     const n = (S.changeSeq || 0) - (S.backup ? S.backup.seq || 0 : 0);
@@ -157,6 +158,7 @@ function openDraftCount(skipSetup){
   if (S.rcpt) n++;
   if (S.hist) n++;
   if (drafts.isDirty('dashboard')) n++;   /* ab 1.14.0: geänderte Auswahl der Startseite */
+  if (pack.hasInput()) n++;   /* ab 1.16.0: eingegebener, noch nicht hinzugefügter Gegenstand der Packliste */
   return n;
 }
 let resetInfo = null;
@@ -181,6 +183,7 @@ function onDatasetChange(phase){
     S.shareReady = null; S.oemDraft = null; S.editing = {};
     nav.resetEditor();
     dash.resetEditor();   /* ab 1.14.0: Entwurf der Startseite gehört zum alten Bestand */
+    pack.resetEditor();   /* ab 1.16.0: eingegebener Gegenstand der Packliste ebenso */
     resetInfo.unres = dropForeignUnres();
     return;
   }
@@ -211,6 +214,7 @@ function renderAll(){
   if (p === 'data') data.renderData();
   if (p === 'stats') stats.renderStats();
   if (p === 'tracks') tracks.renderTracks();   /* ab 1.13.0 */
+  if (p === 'packing') pack.renderPacking();   /* ab 1.16.0 */
   if (p === 'add') bike.renderAddBike();
   counter.onRender();
   drafts.settle();
@@ -334,7 +338,7 @@ DB.onChange(stores => {
   /* ab 1.10.0: nur der Speicherbereich der Punkte und der Sicherheitskopie geändert (dieses oder ein anderes Fenster): Verwaltungsdaten
      neu lesen, die Seite „Daten & Sicherung“ nur neu zeichnen, wenn sich ihre Anzeige ändert */
   if (stores.size === 1 && stores.has('snapshots')) { data.refreshMeta().then(() => { if (R.route.page === 'data' && data.pointsDirty()) data.renderData(); }); return; }
-  clearTimeout(metaQ); metaQ = setTimeout(() => Promise.all([data.refreshMeta(), nav.refreshPreferences(), tracks.refreshFav(), dash.refreshDashboard()]).then(scheduleRender), 30);
+  clearTimeout(metaQ); metaQ = setTimeout(() => Promise.all([data.refreshMeta(), nav.refreshPreferences(), tracks.refreshFav(), dash.refreshDashboard(), pack.refreshPacking()]).then(scheduleRender), 30);
 });
 
 /* ---------- Ereignisse ---------- */
@@ -370,7 +374,7 @@ document.addEventListener('click', async e => {
     $('#lbImg').src = u; $('#lightbox').showModal(); return;
   }
   if (t.id === 'lbClose') { $('#lightbox').close(); return; }
-  for (const h of [dash.onClick, home.onClick, defects.onClick, data.onClick, tracks.onClick, bike.onClick]) { if (await h(t, e)) return; }
+  for (const h of [dash.onClick, pack.onClick, home.onClick, defects.onClick, data.onClick, tracks.onClick, bike.onClick]) { if (await h(t, e)) return; }
 });
 document.addEventListener('input', e => {
   const t = e.target;
@@ -379,7 +383,7 @@ document.addEventListener('input', e => {
   nav.onInput(t);
   stats.onInput(t) || tracks.onInput(t) || defects.onInput(t) || bike.onInput(t);
 });
-document.addEventListener('change', e => { const t = e.target; if (nav.onChange(t) || tracks.onChange(t) || dash.onChange(t)) return; if (t.id === 'inventoryBike' || t.id === 'inventoryLow') { bike.renderInventory(); return; } defects.onChange(t) || data.onChange(t) || bike.onChange(t); });
+document.addEventListener('change', e => { const t = e.target; if (nav.onChange(t) || tracks.onChange(t) || dash.onChange(t) || pack.onChange(t)) return; if (t.id === 'inventoryBike' || t.id === 'inventoryLow') { bike.renderInventory(); return; } defects.onChange(t) || data.onChange(t) || bike.onChange(t); });
 document.addEventListener('submit', e => {
   const f = e.target;
   if (f.id === 'quickForm') { bike.onQuick(e); return; }
@@ -396,6 +400,7 @@ async function submitForm(f){
     return await drafts.savingRun(async () => {
       if (f.id === 'navigationForm') return nav.saveEditor();
       if (f.id === 'dashForm') return dash.saveEditor();   /* ab 1.14.0: Startseite */
+      if (f.id === 'packForm') return pack.addFromForm();   /* ab 1.16.0: Packliste */
       if (f.id === 'lapForm') return tracks.submit(busy);   /* ab 1.13.0: Bestzeit */
       if (await defects.onSubmit(f, busy)) return true;
       await bike.onSubmit(f, busy);
@@ -435,7 +440,7 @@ function applyUpdate(){
 function initStatic(){
   nav.initNavigation();
   $$('form').forEach(f => f.setAttribute('novalidate', ''));
-  bike.initBikeForms(); counter.initCounter(); drafts.initDrafts(); defects.registerDefectDrafts(); tracks.register(); dash.register();
+  bike.initBikeForms(); counter.initCounter(); drafts.initDrafts(); defects.registerDefectDrafts(); tracks.register(); dash.register(); pack.register();
   bike.resetBikeForms();
 }
 async function boot(){
@@ -470,6 +475,7 @@ async function boot(){
   await nav.refreshPreferences();
   await tracks.refreshFav();   /* ab 1.13.0: Lieblingsstrecken */
   await dash.refreshDashboard();   /* ab 1.14.0: Auswahl der Startseite */
+  await pack.refreshPacking();   /* ab 1.16.0: Packliste */
   S.v8 = readV8Local();
   S.picked = pickedGet();   /* ab 1.7.3 (Issue #14): zuletzt bewusst geöffnetes Motorrad (dieses Fenster bzw. dieses Gerät) */
   store.emitAll();

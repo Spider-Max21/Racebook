@@ -461,6 +461,22 @@
     <div id="dashEditor"></div>
   </section>
 
+  <!-- PACKLISTE (ab 1.16.0, Issue #32) -->
+  <section id="v-packing" class="view" hidden aria-labelledby="packTitle">
+    <h1 class="page-h" id="packTitle">Packliste</h1>
+    <div class="card" id="packCard">
+      <div class="card-h"><h2>Ausrüstung</h2><span class="tag" id="packCount"></span></div>
+      <p class="hint" id="packHint">Gilt für alle Motorräder und bleibt gespeichert. Abgehakte Gegenstände bleiben in der Liste; entfernt wird ein Eintrag nur mit „Löschen“.</p>
+      <p class="warnbox" id="packMsg" role="alert" hidden></p>
+      <div id="packList"></div>
+      <form id="packForm" class="pack-add" novalidate>
+        <label for="packNew">Gegenstand hinzufügen</label>
+        <div class="row"><input id="packNew" maxlength="80" autocomplete="off" placeholder="z. B. Ladegerät fürs Funkgerät"><button class="btn" type="submit" id="packAdd">Hinzufügen</button></div>
+      </form>
+      <div class="row" style="margin-top:10px"><button class="btn ghost" type="button" id="packReset">Alle Häkchen zurücksetzen</button></div>
+    </div>
+  </section>
+
   <!-- EINSTELLUNGEN -->
   <section id="v-data" class="view" hidden aria-label="Einstellungen"><div id="dataBody" class="stack-l"></div></section>
 
