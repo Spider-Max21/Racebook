@@ -29,7 +29,9 @@ import {CATS, WORK, WORK_BY, catName, searchWork, ivProposal, workEntry, workLab
 import {checkListOf, deriveBike, cmpEv, CHECK_MAX, partFor, partNeedsCheck, fmtPrice, MAX_HIST} from '../domain.js';
 import * as drafts from '../drafts.js';
 import * as sh from './serviceheft.js';
-import {isCar, REG_KEYS, SUPPLIES, CAR_WORK, CAR_GROUPS, MAX_LOG_DOCS, MAX_LOG_PARTS, MAX_SVC_NO, BY_MAX, svcName} from '../vehicle.js';
+import * as ty from './reifen.js';   /* ab 1.18.0 (Issue #34 Teil 2): Reifen */
+import * as druck from './druck.js';   /* ab 1.18.0: Serviceheft als PDF */
+import {isCar, REG_KEYS, SUPPLIES, CAR_WORK, CAR_GROUPS, MAX_LOG_DOCS, MAX_LOG_PARTS, MAX_SVC_NO, BY_MAX, svcName, wearOf} from '../vehicle.js';
 
 /* ---------- Speichern mit Meldung ---------- */
 const UNCLEAR_MSG = 'Unklar, ob gespeichert wurde. Versuch es gleich nochmal, dabei entsteht nichts doppelt.';
@@ -293,6 +295,7 @@ export function closeDraft(k){
   else if (k === 'rcptForm') beleg.close();
   else if (k === 'histForm') teile.close();   /* ab 1.7.0: Teilehistorie */
   else if (k === 'accForm') zub.close();   /* ab 1.8.0: Zubehör */
+  else if (k === 'tyForm') ty.close();   /* ab 1.18.0: Reifen */
   else if (k === 'evForm') sh.resetEvent();   /* ab 1.17.0: besonderer Eintrag */
   else if (k === 'partForm') { const wasEdit = !!$('#partForm').dataset.part; if (wasEdit) { const d = $('#partFormBox'); if (d) d.open = false; }   /* ab 1.7.1: Bearbeiten/Auffüllen beendet → Formular zu */
     stock.dropCap(); stock.dropImg(); S.fill = null; $('#pName').value = ''; $('#pQty').value = '1'; $('#pMin').value = '1'; stock.fillExtra(null); stock.fillPrice(null); stock.clearMarks(); partEditMode(null); renderPartBike(); stock.renderBikePick([]); }
@@ -1435,6 +1438,7 @@ export function renderBike(){
   if (!b) return;
   renderBanner(); renderStatus(); renderLog(); renderRides(); renderSetups(); renderGarage(); renderManual(); renderOem();
   sh.renderDocs(b); sh.renderEvents(b);   /* ab 1.17.0 (Issue #34): Unterlagen, besondere Einträge */
+  ty.refresh(b);   /* ab 1.18.0: Reifen (Übersicht und Verbaute Teile) */
   renderQuick();
 }
 
@@ -1711,7 +1715,7 @@ async function saveTC(b){
     for (const [x, prev, slot, idf] of [[nf, tf, 'tf', y => y.model || y.maker], [nr, tr, 'tr', y => y.model || y.maker], [nc, c, 'chain', y => y.brand || y.maker]]) {
       if (!str(idf(x))) continue;
       if (mounts.isSwap(prev, x, idf)) { hist.push(mounts.histOfCurrent(prev, slot, mounts.pos(x.date, x.at, x.c), 'h' + uid())); moved++; }
-      else if (str(idf(prev))) Object.assign(x, mounts.detailsOf(prev));
+      else if (str(idf(prev))) Object.assign(x, mounts.detailsOf(prev), slot === 'chain' ? {} : wearOf(prev));   /* ab 1.18.0: Zustand bleibt beim Berichtigen */
     }
     /* Grenze der Teilehistorie: der ganze Wechsel wird abgelehnt, nichts gekürzt (Prüfung PR 9, R170-3) */
     if (moved && hist.length > MAX_HIST) {
@@ -1922,6 +1926,8 @@ export function resetBikeForms(){
   ['docsDetails', 'evDetails'].forEach(did => { const d = $('#' + did); if (d) d.open = false; });
   teile.close(); S.mountOpen = null;   /* ab 1.7.0: Teilehistorie gehört zum Motorrad */
   zub.close();   /* ab 1.8.0: Zubehör gehört zum Motorrad */
+  parkOp('tyForm'); ty.close();   /* ab 1.18.0: Reifen gehören zu Fahrzeug UND Bestand */
+  druck.close();   /* ab 1.18.0: die Vorschau zeigt nur das Fahrzeug und den Bestand, für die sie erstellt wurde */
   ['hours', 'log', 'ride', 'setup', 'part', 'meter', 'defect', 'doc', 'event'].forEach(k => drafts.mark(k));
   drafts.forget('manual');
   ['done', 'defDone', 'check', 'edit-bike', 'edit-tc', 'edit-oil', 'edit-int', 'edit-oem'].forEach(k => drafts.forget(k));
@@ -2097,6 +2103,8 @@ export async function onClick(t){
   if (await beleg.onClick(t)) return true;
   if (await teile.onClick(t)) return true;   /* ab 1.7.0: Teilehistorie */
   if (await zub.onClick(t)) return true;   /* ab 1.8.0: Zubehör */
+  if (await ty.onClick(t)) return true;   /* ab 1.18.0: Reifen */
+  if (druck.onClick(t)) return true;   /* ab 1.18.0: Serviceheft als PDF */
   /* ab 1.7.1: Artikeldetails öffnen bzw. zurück zur Liste (Suche, Filter, Scrollposition bleiben). Anschauen beginnt keinen
      Entwurf; ein offener Bearbeiten-Entwurf schützt die bekannte Rückfrage beim Zurück. */
   if (t.dataset.partview) { R.navigate({page: 'inventory', part: t.dataset.partview}); return true; }
@@ -2315,6 +2323,7 @@ export function onChange(t){
   if (beleg.onChange(t)) return true;   /* ab 1.6.0: Beleg übernehmen */
   if (teile.onChange(t)) return true;   /* ab 1.7.0: Teilehistorie */
   if (sh.onChange(t)) return true;   /* ab 1.17.0: Unterlagen, besonderer Eintrag */
+  if (ty.onChange(t)) return true;   /* ab 1.18.0: Reifen */
   /* Artikel aus einem Foto: offene Eingaben im Teileformular erst klären (Rückfrage), dann das Bild übernehmen */
   if (t.id === 'capCam' || t.id === 'capPick') { const file = t.files && t.files[0]; t.value = ''; if (file) drafts.begin(() => startCapture(file)); return true; }
   if (t.id === 'pImgFile') { const file = t.files && t.files[0]; t.value = ''; if (file) { stock.setImg(file); $('#pMore').open = true; partModeUi(); drafts.touch('part'); } return true; }
@@ -2366,6 +2375,7 @@ export async function onSubmit(f, busy){
   if (f.id === 'rcptForm') return beleg.submit(busy);   /* ab 1.6.0: Beleg übernehmen */
   if (f.id === 'histForm') return teile.submit(busy);   /* ab 1.7.0: Teilehistorie */
   if (f.id === 'accForm') return zub.submit(busy);   /* ab 1.8.0: Zubehör */
+  if (f.id === 'tyForm') return ty.submit(busy);   /* ab 1.18.0: Reifen */
   if (f.id === 'addBikeForm') { busy(true); await addBike(); return true; }
   if (f.id === 'docForm') return sh.submitDoc(busy);   /* ab 1.17.0: eigene Unterlagen */
   if (f.id === 'evForm') return sh.submitEvent(busy);   /* ab 1.17.0: Motortausch, Halterwechsel */
@@ -2636,6 +2646,7 @@ export function initBikeForms(){
   TY.init();   /* ab 1.9.0: Reifen und Untergrund im Setup */
   /* Teileformular von Anfang an vollständig (Kategorien, „Bild hinzufügen“), nicht erst nach einem anderen Ablauf (PR 2, P2) */
   stock.fillCats(); partModeUi();
+  druck.init();   /* ab 1.18.0: Serviceheft als PDF */
   $('#rGround').innerHTML = '<option value="">–</option>' + GROUNDS.map(g => '<option>' + g + '</option>').join('');
   $('#rWeather').innerHTML = '<option value="">–</option>' + WEATHER.map(g => '<option>' + g + '</option>').join('');
   $('#rFeel').innerHTML = [1, 2, 3, 4, 5].map(i => '<label><input type="radio" name="feel" value="' + i + '"><span>' + i + '</span><span class="sr"> von 5</span></label>').join('');
@@ -2665,6 +2676,7 @@ function registerDrafts(){
   beleg.register(show('inventory', 'rcptForm'));   /* ab 1.6.0: Beleg übernehmen */
   teile.register(show('components', 'histBox'));   /* ab 1.7.0: Teilehistorie */
   zub.register(show('components', 'accBox'));   /* ab 1.8.0: Zubehör */
+  ty.register(show('components', 'tyBox'));   /* ab 1.18.0: Reifen */
   drafts.register({key: 'part', label: 'Teil', root: () => $('#partForm'), extra: () => ($('#partForm').dataset.part || '') + stock.sig(), save: submitOf('partForm'), discard: () => { parkOp('partForm'); closeDraft('partForm'); },
     isOpen: () => !!$('#partForm').dataset.part || !!S.cap || !!(partDet() && partDet().open), close: () => { parkOp('partForm'); closeDraft('partForm'); const d = partDet(); if (d) d.open = false; },
     /* ab 1.7.1: ein Bearbeiten-Entwurf aus den Artikeldetails wird dort wieder gezeigt */

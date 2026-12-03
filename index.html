@@ -70,10 +70,17 @@
       <div class="card" id="c-veh">
         <div class="card-h"><h2>Fahrzeug</h2><button class="link" type="button" data-goto="vehicle" data-anchor="g-bike">Fahrzeugdaten</button></div>
         <div id="vehSum"></div>
+        <!-- ab 1.18.0 (Issue #34 Teil 2): Serviceheft als PDF über die Druckansicht des Browsers -->
+        <div class="row" style="margin-top:10px"><button class="mini" type="button" id="printBtn">Serviceheft als PDF</button></div>
       </div>
       <div class="card" id="c-sup" hidden>
         <div class="card-h"><h2>Betriebsmittel</h2><button class="link" type="button" data-goto="vehicle" data-anchor="g-oil" id="supSumGo">Bearbeiten</button></div>
         <div id="supSum"></div>
+      </div>
+      <!-- ab 1.18.0 (Issue #34 Teil 2): aktueller Reifenzustand -->
+      <div class="card" id="c-tyres">
+        <div class="card-h"><h2>Reifen</h2><button class="link" type="button" data-goto="components" data-anchor="g-wheels">Ansehen</button></div>
+        <div id="tyOver"></div>
       </div>
 
       <div class="card" id="c-quick">
@@ -351,6 +358,12 @@
       <div class="card" id="g-tc">
         <div class="card-h"><h2>Reifen &amp; Kette</h2><button class="link" type="button" data-edit="tc">Bearbeiten</button></div>
         <div id="tcBody"></div>
+      </div>
+      <!-- ab 1.18.0 (Issue #34 Teil 2): Motorrad = Zustand der Reifen; Auto = Sommer- und Wintersatz, Radwechsel, neue Reifen -->
+      <div class="card" id="g-wheels">
+        <div class="card-h"><h2 id="tyHead">Reifen</h2></div>
+        <div id="tyList"></div>
+        <div id="tyBox"></div>
       </div>
       <div class="card" id="g-hist">
         <div class="card-h"><h2>Teilehistorie</h2></div>
@@ -644,6 +657,13 @@
   <p class="warnbox" id="fixMsg" role="alert" hidden></p>
   <div class="row"><button class="btn primary" type="button" id="fixApply">Änderungen übernehmen</button><button class="btn ghost" type="button" id="fixCancel">Abbrechen</button></div>
 </dialog>
+
+<!-- ab 1.18.0 (Issue #34 Teil 2): Serviceheft als PDF – Vorschau, gedruckt über die Druckansicht des Browsers -->
+<section id="printSheet" class="print-sheet" hidden aria-label="Serviceheft">
+  <div class="print-bar"><button class="btn primary" type="button" id="printGo">Drucken / als PDF speichern</button><button class="btn ghost" type="button" id="printClose">Schließen</button>
+    <p class="hint">Im Druckdialog kannst du „Als PDF speichern“ wählen.</p></div>
+  <div id="printBody" class="print-body"></div>
+</section>
 
 <noscript><p class="noscript">Racebook braucht JavaScript.</p></noscript>
 </body>

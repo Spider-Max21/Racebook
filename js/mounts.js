@@ -7,6 +7,7 @@
    Stelle ist der Zähler unklar (dann keine Zahl). Vergleiche sind Listen eigener Einsätze, keine Rangliste. */
 import {mountTot, deriveBike, HIST_SLOTS, PART_REASONS, PART_USES, PART_VERDICTS} from './domain.js';
 import {dayNum, todayISO, isISO, str} from './util.js';
+import {wearOf} from './vehicle.js';
 import {S, U} from './state.js';
 
 export const SLOT_NAME = Object.fromEntries(HIST_SLOTS);
@@ -148,10 +149,11 @@ export const detailsOf = x => { const o = {}; DETAILS.forEach(k => { if (x && x[
 export const withoutDetails = x => { const o = Object.assign({}, x || {}); DETAILS.forEach(k => { delete o[k]; }); return o; };
 /* Stelle {date, at, c} – c nur mit Stand und Datum (wie bei der Montage) */
 export function pos(date, at, c){ const p = {date: date || '', at: at == null ? null : at}; if (c != null && p.at != null && p.date) p.c = c; return p; }
-/* Montierter Reifen bzw. montierte Kette als Verlaufseintrag beim Ausbau (off = Stelle des Ausbaus) */
+/* Montierter Reifen bzw. montierte Kette als Verlaufseintrag beim Ausbau (off = Stelle des Ausbaus). Ab 1.18.0 behält ein Reifen
+   dabei seinen zuletzt eingetragenen Zustand (Zustand, Profiltiefe, Datum, Notiz, Foto-Verknüpfung); der neue beginnt ohne. */
 export function histOfCurrent(x, slot, off, id){
   const r = {id, slot, name: '', model: str(slot === 'chain' ? x.brand : x.model), on: pos(x.date, x.at, x.c), off: pos(off.date, off.at, off.c), reason: ''};
-  return Object.assign(r, detailsOf(x));
+  return Object.assign(r, detailsOf(x), slot === 'tf' || slot === 'tr' ? wearOf(x) : {});
 }
 /* Wechsel oder Berichtigung (Formular „Reifen & Kette“)? Berichtigung: gleiche Stelle (Datum und Stand), oder dasselbe Teil
    (gleiche Bezeichnung) mit gleichem Datum bzw. gleichem Stand. Sonst ist es ein Wechsel: das bisherige Teil kommt in den Verlauf. */

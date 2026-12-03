@@ -10,9 +10,9 @@ import {tracksOf, nameOf, TRACK_MAX, LAYOUT_MAX, LAP_NOTE_MAX, MAX_LAPS, LAP_MAX
 import {S, COLLS, bikeList, curBike, U, bikeName} from './state.js';
 import {parseWork, ivProposal, workPos, workEntry} from './work.js';
 import {CAT_KEYS} from './label.js';
-import {cleanVehicle, cleanLogExtra, needsV20, hasV20Bike, hasV20Log} from './vehicle.js';
+import {cleanVehicle, cleanLogExtra, needsV20, hasV20Bike, hasV20Log, needsV21, hasV21Bike, hasV21Log, cleanWear} from './vehicle.js';
 export {COLLS};
-export {needsV20, hasV20Bike, hasV20Log};
+export {needsV20, hasV20Bike, hasV20Log, needsV21, hasV21Bike, hasV21Log};
 
 /* ---------- Konstanten ---------- */
 /* Checkliste „Vor der Fahrt“: Standardliste. Die IDs c0–c8 entsprechen den Positionen der festen Liste bis 1.1.2
@@ -78,8 +78,12 @@ export const ZIP_FORMAT = 'racebook-backup';
    einen Service-Nachweis mit Nummer, Art, „Nein“, durchgeführt von, Artikeln oder Belegen, einen besonderen Eintrag (Motortausch,
    Halterwechsel) oder einen Zählerwechsel mit Grund enthält (js/vehicle.js). 1.16.0 würde ein Auto als Motorrad einlesen und
    diese Angaben still verwerfen; deshalb lehnt es Version 20 ab. Eine Packliste allein ergibt weiterhin Version 19.
+   Ab 1.18.0 Version 21, wenn ein Reifen einen Zustand hat, ein Auto Reifensätze (Sommer/Winter) oder die Historie einen
+   Radwechsel bzw. neue Reifen enthält (Issue #34 Teil 2, js/vehicle.js). 1.17.0 würde Zustand und Sätze still verwerfen;
+   deshalb lehnt es Version 21 ab. Ohne diese Angaben gilt weiter Version 20 bzw. die bisherige Wahl.
    Ohne solche Einträge schreibt die App weiter Version 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 bzw. 18. */
-export const ZIP_VERSION = 20;
+export const ZIP_VERSION = 21;
+export const ZIP_VERSION_V20 = 20;
 export const ZIP_VERSION_V19 = 19;
 export const ZIP_VERSION_V18 = 18;
 export const ZIP_VERSION_V17 = 17;
@@ -292,7 +296,8 @@ export function cleanBike(x, strict, where){
     return o;
   }).filter(it => it && it.id && it.name);
   const withC = (o, v, f) => { const c = h.n(v, f + ' Erfassungszeit', {int:true, min:0}); if (c != null && o.at != null && o.date) o.c = c; return o; };
-  const tire = (t, f) => { t = h.o(t, f); return withC(Object.assign({model: h.s(t.model, f + ' Modell', {max:120}), at: h.n(t.at, f + ' Stand', {min:0, max:1e7}), date: h.d(t.date, f + ' Datum') || ''}, cleanPartDetails(t, h, f)), t.c, f); };
+  /* ab 1.18.0: Zustand des Reifens (nur wenn eingetragen, js/vehicle.js) */
+  const tire = (t, f) => { t = h.o(t, f); return withC(Object.assign({model: h.s(t.model, f + ' Modell', {max:120}), at: h.n(t.at, f + ' Stand', {min:0, max:1e7}), date: h.d(t.date, f + ' Datum') || ''}, cleanPartDetails(t, h, f), cleanWear(t, h, f)), t.c, f); };
   const tires = h.o(x.tires, 'Reifen'), chain = h.o(x.chain, 'Kette'), fl = h.o(x.fluids, 'Öle'), oem = h.o(x.oem, 'Herstellervorgaben');
   const fluids = {};
   FLUIDS.forEach(([k, l]) => { const f = h.o(fl[k], l); fluids[k] = {brand: h.s(f.brand, l, {max:120}), spec: h.s(f.spec, l, {max:120}), qty: h.s(f.qty, l, {max:60})}; });
@@ -352,7 +357,8 @@ function cleanBikeV8(x, h){
    maker/artNo Hersteller und Artikelnummer; use/track/ground Einsatz (MX/Enduro), Strecke, Untergrund, soweit bekannt; rating 1–5,
    verdict „Wieder kaufen“/„Nicht noch einmal“, note eigene Erfahrung; prev = früherer Einbau desselben Teils (Wiedermontage).
    hist = ausgebaute Teile aller Einbauorte und montierte weitere Teile (slot 'x' mit Bauteilname, ohne off):
-   {id, slot, name, model, on: {date, at, c}, off: {date, at, c} | null, reason, …Angaben}. Stände sind Anzeigen des Zählers, der
+   {id, slot, name, model, on: {date, at, c}, off: {date, at, c} | null, reason, …Angaben}; ab 1.18.0 bei einem ausgebauten Reifen
+   (tf/tr) auch sein zuletzt eingetragener Zustand (wear, depth, wdate, wnote, pic; Version 21). Stände sind Anzeigen des Zählers, der
    damals eingebaut war (c = Stelle im Verlauf des Tages wie bei der Montage); die Nutzung rechnet über Zählerwechsel (js/mounts.js).
    Ein ausgebautes Teil ist nicht automatisch verbraucht (reason); der Lagerbestand wird dabei nie verändert. */
 export const PART_USES = [['mx', 'MX'], ['enduro', 'Enduro'], ['mixed', 'MX und Enduro']];
@@ -444,6 +450,7 @@ export function cleanHist(v, h){
       on: cleanPos(r.on, h, w + ' Montage'), off: r.off == null ? null : cleanPos(r.off, h, w + ' Ausbau'),
       reason: h.one(r.reason, w + ' (Grund)', PART_REASONS.map(x => x[0]), '')};
     Object.assign(o, cleanPartDetails(r, h, w));
+    if (slot === 'tf' || slot === 'tr') Object.assign(o, cleanWear(r, h, w));   /* ab 1.18.0: Zustand eines ausgebauten Reifens */
     if (slot === 'x' && !o.name) return null;
     /* Montierte Reifen und Kette stehen in tires/chain, im Verlauf nur ausgebaute */
     if (slot !== 'x' && !o.off) { h.fail(w + ' (Ausbau)', 'fehlt.'); return null; }
@@ -1307,6 +1314,7 @@ export function validateZipJson(d){
   if (d.version < 18 && (Array.isArray(d.motorraeder) ? d.motorraeder : []).some(hasV18Bike)) throw new Error('Die Sicherung ist beschädigt (Fahrgestellnummer in einer Sicherung vor Version 18).');
   if (d.version < 20 && ((Array.isArray(d.motorraeder) ? d.motorraeder : []).some(hasV20Bike) || logs.some(hasV20Log))) throw new Error('Die Sicherung ist beschädigt (Fahrzeugtyp, Serviceheft-Angaben oder Unterlagen in einer Sicherung vor Version 20).');
   if (d.version < 19 && d.packing != null) throw new Error('Die Sicherung ist beschädigt (Packliste in einer Sicherung vor Version 19).');
+  if (d.version < 21 && ((Array.isArray(d.motorraeder) ? d.motorraeder : []).some(hasV21Bike) || logs.some(hasV21Log))) throw new Error('Die Sicherung ist beschädigt (Reifenzustand, Reifensätze oder Radwechsel in einer Sicherung vor Version 21).');
   const navigation = navigationOf(d.navigation);
   const tracks = tracksOf(d.tracks);
   const dashboard = dashboardOf(d.dashboard);

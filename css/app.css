@@ -777,3 +777,46 @@ body.card-drag{-webkit-user-select:none;user-select:none}
 .doc-thumb{width:56px;height:56px;object-fit:cover;border-radius:var(--r-s);border:1px solid var(--line)}
 .reg-head{margin-top:6px}
 .sup-row .grid3{gap:8px}
+
+/* ab 1.18.0 (Issue #34 Teil 2): Reifen – Sätze, Achsen, Zustand */
+.ty-set{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
+.ty-set-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.ty-set-h h3{margin:0}
+.ty-axle{padding:6px 0;overflow-wrap:anywhere}
+.ty-axle-h{margin-bottom:2px}
+.ty-devs{margin:6px 0 0;padding-left:18px}
+.ty-devs li{margin:4px 0}
+.ty-form{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.wear-pic{margin-top:6px}
+.ty-old{margin-top:4px;overflow-wrap:anywhere}
+
+/* ab 1.18.0 (Issue #34 Teil 2): Serviceheft als PDF – Vorschau in der App, Druck über den Browser */
+.print-sheet[hidden]{display:none !important}
+body.printing > *:not(#printSheet):not(#toast){display:none !important}
+body.printing{overflow-x:auto}
+.print-sheet{background:#fff;color:#111;min-height:100vh;padding:16px}
+.print-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
+.print-bar .hint{flex-basis:100%;margin:0;color:#444}
+.print-body{font:14px/1.45 var(--f-body);max-width:900px}
+.print-body h1{font-size:24px;margin:0 0 2px}
+.print-body h2{font-size:18px;margin:20px 0 6px;border-bottom:2px solid #111;padding-bottom:2px}
+.print-body h3{font-size:15px;margin:12px 0 4px}
+.print-body table{width:100%;border-collapse:collapse;margin:0 0 6px}
+.print-body th,.print-body td{text-align:left;vertical-align:top;border-bottom:1px solid #bbb;padding:4px 6px;overflow-wrap:anywhere}
+.print-body .p-kv th{width:38%;font-weight:600}
+.print-body .p-hist thead th{border-bottom:2px solid #111;white-space:nowrap}
+.print-body .p-date,.print-body .p-at{white-space:nowrap}
+.print-body .p-title{font-size:18px;font-weight:600;margin:0}
+.print-body .p-meta{color:#444;margin:4px 0 0}
+.print-body .p-unk{color:#555;font-style:italic}
+.print-body .p-pre{white-space:pre-wrap}
+@media print{
+  @page{margin:14mm}
+  body.printing{background:#fff}
+  .print-sheet{padding:0;min-height:0}
+  .print-bar{display:none !important}
+  body.printing #toast{display:none !important}
+  .print-body{max-width:none;font-size:11pt}
+  .print-body tr{break-inside:avoid}
+  .print-body h2,.print-body h3{break-after:avoid}
+}

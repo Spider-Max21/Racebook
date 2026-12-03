@@ -9,7 +9,7 @@
    Reifen und Kette. Mehrere Fenster: der Entwurf beruht auf dem Teil beim Öffnen; hat es sich geändert, wird nichts gespeichert
    (Eingaben bleiben, Hinweis, erneut speichern). Änderungen an anderen Teilen werden übernommen, nie überschrieben. */
 import {S, bikeList, U, bikeName} from '../state.js';
-import {$, $$, toast, errText, arm, VErr, fieldNum, fieldDate} from '../ui.js';
+import {$, $$, toast, errText, arm, VErr, fieldNum, fieldDate, hydrate} from '../ui.js';
 import {esc, str, fmt, fmtDate, todayISO, uid, canon, clone, subOf, v2} from '../util.js';
 import {GROUNDS, LIM, PART_USES, PART_VERDICTS, PART_REASONS, HIST_SLOTS, MAX_HIST, canonDoc, curOf, posAt, derive, meterSegments, shortName} from '../domain.js';
 import * as M from '../mounts.js';
@@ -18,6 +18,8 @@ import {opFor, parkOp, execOp, flow} from '../ops.js';
 import * as drafts from '../drafts.js';
 import {jumpOk, askSegments} from './counter.js';
 import {R} from '../registry.js';
+import {withoutWear, WEAR_KEYS} from '../vehicle.js';
+import {wearHTML} from './reifen.js';
 
 const MODE_TITLE = {edit: 'Angaben bearbeiten', swap: 'Wechsel eintragen', remove: 'Teil ausbauen', mount: 'Teil montieren', addhist: 'Früheres Teil nachtragen'};
 const LOG_KIND = {tf: 'tire', tr: 'tire', chain: 'chain'};
@@ -116,7 +118,7 @@ function infoHTML(b, r, where){
 export function refresh(b){
   b = b || S.bikes[S.bike]; if (!b) return;
   if (S.hist && (S.hist.bike !== b.id || !$('#histForm'))) { if (S.hist.bike !== b.id) close(); else renderForm(); }
-  const list = $('#histList'); if (list) list.innerHTML = listHTML(b);
+  const list = $('#histList'); if (list) { list.innerHTML = listHTML(b); hydrate(list); }
   const cmp = $('#cmpBox'); if (cmp) cmp.innerHTML = cmpHTML(b);
 }
 function listHTML(b){
@@ -128,6 +130,8 @@ function listHTML(b){
       + '<div class="hint">' + esc('Montiert ' + posText(b, r.on) + ' · ausgebaut ' + posText(b, r.off)) + '</div>'
       + '<div>' + esc('Nutzung: ' + useText(b, u) + (u.days != null ? ' · ' + daysText(u.days) : '') + ' · Grund: ' + (r.reason ? M.REASON_NAME[r.reason] : 'unbekannt') + (M.ENDS_LIFE(r) ? '' : ' · nicht verbraucht')) + '</div>'
       + (cond ? '<div class="hint">' + esc(cond) + '</div>' : '') + (exp || r.note ? '<div>' + esc([exp, r.note].filter(Boolean).join(' – ')) + '</div>' : '')
+      /* ab 1.18.0: zuletzt eingetragener Zustand eines ausgebauten Reifens (mit Notiz und Foto) */
+      + (WEAR_KEYS.some(k => r[k] != null && r[k] !== '') ? '<div class="ty-old"><span class="hint">Zustand zuletzt:</span> ' + wearHTML(r, b, false) + '</div>' : '')
       + '<div class="row"><button class="mini" type="button" data-hist="' + esc('edit|' + r.id) + '">Bearbeiten</button>'
       + (M.remountable(b, r) ? '<button class="mini" type="button" data-hist="' + esc('remount|' + r.id) + '">Wieder montieren</button>' : '')
       + '<button class="mini" type="button" data-histdel="' + esc(r.id) + '" data-arm="Eintrag wirklich löschen?">Löschen</button></div></div>';
@@ -450,7 +454,7 @@ async function build(h, rb, v, o){
       const removed = M.histOfCurrent(curGet(t.slot), t.slot, oldRec.off, 'h' + uid());
       removed.reason = oldRec.reason; applyExp(removed, oldRec);
       histSet(removed);
-      const x = M.withoutDetails(curGet(t.slot));
+      const x = withoutWear(M.withoutDetails(curGet(t.slot)));   /* ab 1.18.0: ein neuer Reifen beginnt ohne Zustand */
       if (t.slot === 'chain') { x.brand = newRec ? newRec.model : ''; } else x.model = newRec ? newRec.model : '';
       x.at = newRec ? newRec.on.at : null; x.date = newRec ? newRec.on.date : ''; delete x.c; if (newRec && newRec.on.c != null) x.c = newRec.on.c;
       curSet(t.slot, newRec ? Object.assign(x, M.detailsOf(newRec)) : x);
@@ -462,7 +466,7 @@ async function build(h, rb, v, o){
   } else if (h.mode === 'mount') {
     if (h.slot === 'x') { const n = Object.assign({id: idNew, reason: ''}, newRec, {off: null}); histSet(canonRec(n)); recsNew.push(n); }
     else {
-      const x = M.withoutDetails(curGet(h.slot));
+      const x = withoutWear(M.withoutDetails(curGet(h.slot)));   /* ab 1.18.0: ein neuer Reifen beginnt ohne Zustand */
       if (h.slot === 'chain') x.brand = newRec.model; else x.model = newRec.model;
       x.at = newRec.on.at; x.date = newRec.on.date; delete x.c; if (newRec.on.c != null) x.c = newRec.on.c;
       curSet(h.slot, Object.assign(x, M.detailsOf(newRec)));

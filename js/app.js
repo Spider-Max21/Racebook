@@ -154,6 +154,7 @@ function openDraftCount(skipSetup){
   if (S.doneOpen) n++;
   if (open('logDetails') || open('rideDetails') || (!skipSetup && open('setupDetails')) || open('defectDetails')) n++;
   if (open('docsDetails') || open('evDetails')) n++;   /* ab 1.17.0: Unterlage, besonderer Eintrag (Befund P1 aus PR #37) */
+  if (S.tyForm) n++;   /* ab 1.18.0: Reifen */
   if (S.defEdit || S.defDone || S.pending || S.adding || S.addPhoto || counter.fixOpen()) n++;
   if (Object.values(S.editing || {}).some(Boolean)) n++;
   if ($('#pName') && $('#pName').value) n++;
@@ -180,6 +181,7 @@ function onDatasetChange(phase){
     bike.closeDraft('rcptForm');   /* ab 1.6.0: offener Beleg (samt laufender Erkennung) gehört zum alten Bestand */
     bike.closeDraft('histForm');   /* ab 1.7.0: Teilehistorie gehört zum alten Bestand */
     bike.closeDraft('accForm');   /* ab 1.8.0: Zubehör gehört zum alten Bestand */
+    bike.closeDraft('tyForm');   /* ab 1.18.0: Reifen ebenso */
     tracks.close();   /* ab 1.13.0: Bestzeit gehört zum alten Bestand */
     if (S.adding || S.addPhoto) bike.closeDraft('addBikeForm');
     S.shareReady = null; S.oemDraft = null; S.editing = {};

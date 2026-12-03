@@ -13,6 +13,7 @@ import {makePhoto, makePdf} from '../images.js';
 import * as drafts from '../drafts.js';
 import {R} from '../registry.js';
 import {isCar, typeName, REG_FIELDS, REG_DATES, FUELS, huState, SUPPLIES, SUPPLY_MAX, supplyEmpty, MAX_DOCS, DOC_NAME_MAX, evName, svcName, BY_MAX, OWNER_MAX} from '../vehicle.js';
+import * as ty from './reifen.js';
 
 const nu = v => v === undefined ? null : v;
 
@@ -293,6 +294,17 @@ export async function submitEvent(busy){
 /* Eintrag der Historie für ein Ereignis (Anzeige) */
 export function eventHTML(l, b){
   const u = U(b), num = v => v == null ? 'unbekannt' : fmt(v, 2) + ' ' + u;
+  if (l.ev === 'wheels' || l.ev === 'tyres') {   /* ab 1.18.0 (Teil 2): Radwechsel, neue Reifen */
+    const x = ty.eventLines(l, b);
+    return '<div class="entry event"><div><div class="entry-date">' + fmtDate(l.date) + '</div></div>'
+      + '<div class="entry-body"><span class="kind">' + esc(evName(l.ev)) + '</span><div class="entry-title">' + esc(x.title) + '</div>'
+      + (x.sub ? '<div class="hint">' + esc(x.sub) + '</div>' : '')
+      + x.worn.map(w => '<div class="ty-old"><span class="hint">Zustand bisher ' + esc(w.label) + ':</span> ' + ty.wearHTML(w.t, b, false) + '</div>').join('')
+      + (l.by ? '<div class="hint">Durchgeführt von: ' + esc(l.by) + '</div>' : '')
+      + (l.note ? '<div class="entry-note">' + esc(l.note) + '</div>' : '')
+      + '<div class="hint">' + esc(x.hint) + '</div>'
+      + '<div class="entry-foot"><span></span><button class="mini" type="button" data-del="log/' + esc(l.id) + '" data-arm="Löschen?">Löschen</button></div></div></div>';
+  }
   const lines = l.ev === 'engine' ? ['Alter Motor: ' + num(l.engOld), 'neuer Motor: ' + num(l.engNew)].join(', ') : [l.km != null ? 'Stand ' + num(l.km) : '', l.name ? 'Name: ' + l.name : ''].filter(Boolean).join(', ');
   return '<div class="entry event"><div><div class="entry-date">' + fmtDate(l.date) + '</div></div>'
     + '<div class="entry-body"><span class="kind">' + esc(evName(l.ev)) + '</span>'

@@ -1,6 +1,6 @@
 # Racebook
 
-Version **1.17.0** – lokales Wartungs- und Werkstattheft für Motorräder und Autos als Progressive Web App.
+Version **1.18.0** – lokales Wartungs- und Werkstattheft für Motorräder und Autos als Progressive Web App.
 
 App: https://spider-max21.github.io/Racebook/
 
