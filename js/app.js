@@ -25,14 +25,16 @@ import * as filebk from './filebackup.js';
 import {sectionFor} from './vehicle.js';
 
 /* ---------- Darstellung ---------- */
-function applyTheme(){
-  const t = lsGet('theme');
-  if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
-  const dark = t === 'dark' || (t !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
-  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = dark ? '#16191D' : '#2A2F35';
-}
+import {applyTheme, changeDesign, syncDesign} from './design.js';
 applyTheme();
-
+function refreshDesign(){
+  if (R.route?.page === 'home') home.renderHome();
+  fitSoon();
+}
+function syncAppearance(){
+  syncDesign();
+  refreshDesign();
+}
 /* ---------- Seiten ---------- */
 const PAGES = ['home', 'bike', 'inventory', 'stats', 'tracks', 'packing', 'navigation', 'dashboard', 'data', 'help', 'add', 'error'];
 function showPage(p){
@@ -306,7 +308,7 @@ function openForm(detailsId, focusId){
 
 /* ---------- Registrieren ---------- */
 Object.assign(R, {
-  renderAll, renderSys, navigate, go, guard: drafts.guard, submitForm, applyTheme, openForm, toGarage: () => drafts.guard(() => toGarage()),
+  renderAll, renderSys, navigate, go, guard: drafts.guard, submitForm, applyTheme: syncAppearance, openForm, toGarage: () => drafts.guard(() => toGarage()),
   setBike: id => { if (bike.setBike(id)) navigate({page: 'bike', bike: id, section: S.section || 'status'}); },
   closeDraft: k => bike.closeDraft(k),
   setSection: (v, a) => bike.setSection(v, a),
@@ -368,6 +370,7 @@ document.addEventListener('click', async e => {
   if (t.matches('a[data-filehref]')) { if (t.getAttribute('aria-disabled') === 'true') e.preventDefault(); return; }
   if (t.dataset.nav) { e.preventDefault(); go({page: t.dataset.nav}); return; }
   if (t.disabled) return;
+  if (t.id === 'penSwitch') { changeDesign(t, toast); fitSoon(); return; }
   if (t.id === 'backBtn') { drafts.guard(() => { if (R.route.page === 'bike') toGarage(); else goBack(); }); return; }
   if (t.id === 'backupChip') { go({page: 'data'}); return; }
   if (t.id === 'reloadBtn') { location.reload(); return; }
@@ -389,7 +392,18 @@ document.addEventListener('input', e => {
   nav.onInput(t);
   stats.onInput(t) || tracks.onInput(t) || defects.onInput(t) || bike.onInput(t);
 });
-document.addEventListener('change', e => { const t = e.target; if (nav.onChange(t) || tracks.onChange(t) || dash.onChange(t) || pack.onChange(t)) return; if (t.id === 'inventoryBike' || t.id === 'inventoryLow') { bike.renderInventory(); return; } defects.onChange(t) || data.onChange(t) || bike.onChange(t); });
+document.addEventListener('change', e => { const t = e.target;
+  if (changeDesign(t, toast)) { refreshDesign(); return; }
+  if (t.id === 'bookSelect') {
+    if (R.route.page === 'home' && bikeList().some(b => b.id === t.value)) {
+      pickedSet(t.value);
+      renderChrome();
+      home.renderHome();
+      $('#bookSelect')?.focus({preventScroll: true});
+    }
+    return;
+  }
+  if (nav.onChange(t) || tracks.onChange(t) || dash.onChange(t) || pack.onChange(t)) return; if (t.id === 'inventoryBike' || t.id === 'inventoryLow') { bike.renderInventory(); return; } defects.onChange(t) || data.onChange(t) || bike.onChange(t); });
 document.addEventListener('submit', e => {
   const f = e.target;
   if (f.id === 'quickForm') { bike.onQuick(e); return; }

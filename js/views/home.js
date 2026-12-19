@@ -17,6 +17,7 @@ import {showOf, LIST_MAX} from '../dashboard.js';
 import * as blk from '../blocks.js';
 import {euro, usageText} from './stats.js';
 import {countsText, bestLine} from './tracks.js';
+import {folio} from '../folio.js';
 import {stockUnit} from './artikel.js';
 
 export const brandLabel = b => { const br = brandOf(b); return (br && br.short) || b.brand || 'Motorrad'; };
@@ -155,6 +156,9 @@ export function renderHome(){
     return;
   }
   const multi = bikes.length > 1;
+  if (document.documentElement.dataset.design === 'heft') {
+    parts.push(folio(bikes, titleOf));
+  }
   /* ab 1.14.0 (Roadmap 11): Bausteine in der gespeicherten Auswahl und Reihenfolge; „Motorräder“ ist immer dabei */
   showOf(S.dashboard).forEach(id => {
     if (id === 'summary') { parts.push(summaryHTML(garageSummary())); return; }
@@ -169,7 +173,8 @@ export function renderHome(){
     parts.push('<section class="actions" aria-label="Aktionen"><button class="btn" type="button" id="addBikeBtn">' + icon('plus') + 'Fahrzeug hinzufügen</button></section>');
   });
   parts.push('<p class="dash-edit"><button class="btn ghost" type="button" id="dashEditBtn" data-nav="dashboard">' + icon('sort') + 'Startseite anpassen</button></p>');
-  el.innerHTML = parts.join('');
+  const showBook = document.documentElement.dataset.design === 'heft';
+  el.innerHTML = showBook ? parts[0] + '<div class="book-dashboard stack-l">' + parts.slice(1).join('') + '</div>' : parts.join('');
   el.classList.toggle('order-busy', !!S.orderBusy);
   hydrate(el);
   if (focusAfter) { const f = document.querySelector(focusAfter); focusAfter = null; if (f) f.focus(); }
@@ -338,6 +343,15 @@ document.addEventListener('keydown', e => { if (drag && e.key === 'Escape') { e.
 document.addEventListener('click', e => { if (eatClick && e.target.closest && e.target.closest('#bikeCards')) { e.preventDefault(); e.stopPropagation(); eatClick = false; } }, true);
 
 export function onClick(t, e){
+  if (t.dataset.bookEntry) {
+    const id = t.dataset.bookEntry;
+    R.guard(() => {
+      if (R.route.page !== 'home' || !bikeList().some(b => b.id === id)) return;
+      R.navigate({page: 'bike', bike: id, section: 'log'});
+      if (S.mode === 'ready' && S.bike === id && R.route.section === 'log') R.openForm('logDetails','lKind');
+    });
+    return true;
+  }
   if (t.dataset.cardmenu) { e.preventDefault(); openMenu(t.dataset.cardmenu); return true; }
   if (t.id === 'cardUp' || t.id === 'cardDown') { if (menuId) moveBike(menuId, t.id === 'cardUp' ? -1 : 1, '#' + t.id); return true; }
   if (t.id === 'cardMenuClose') { $('#cardMenuDlg').close(); return true; }

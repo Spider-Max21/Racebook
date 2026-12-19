@@ -3,7 +3,8 @@
    Ab 1.10.0 (Issue #18): automatische Wiederherstellungspunkte auf diesem Gerät (points.js) getrennt von der Sicherung
    außerhalb der App; Einrichtung (dauerhaft speichern) in derselben Karte. */
 import {esc, fmtDate, fmt} from '../util.js';
-import {S, COLLS, allLoaded, lsGet, lsSet, bikeList} from '../state.js';
+import {appearance} from '../design.js';
+import {S, COLLS, allLoaded, bikeList} from '../state.js';
 import * as DB from '../db.js';
 import * as store from '../store.js';
 import {buildBackup, markBackup, readBackupFile, readJsonBackup, applyDraft, restoreSnapshot, snapshotInfo,
@@ -215,8 +216,7 @@ export function renderData(){
   const has = hasData();
   const parts = [];
   parts.push('<section class="card"><h2>Einstellungen</h2><p class="hint">Darstellung, Menü, Startseite und Sicherung für die ganze App.</p><div class="row"><button class="btn" type="button" data-nav="navigation">Menü anpassen</button><button class="btn" type="button" data-nav="dashboard">Startseite anpassen</button><button class="btn ghost" type="button" data-settingsjump="appearanceCard">Darstellung</button><button class="btn ghost" type="button" data-settingsjump="bkCard">Daten &amp; Sicherung</button></div></section>');
-  const th = lsGet('theme') || 'system';
-  parts.push('<section class="card" id="appearanceCard"><h2>Darstellung</h2><div class="f"><label for="themeSel">Farbschema</label><select id="themeSel"><option value="system"' + (th === 'system' ? ' selected' : '') + '>wie das Gerät</option><option value="dark"' + (th === 'dark' ? ' selected' : '') + '>dunkel</option><option value="light"' + (th === 'light' ? ' selected' : '') + '>hell</option></select></div></section>');
+  parts.push(appearance());
   parts.push('<section class="card" id="bkCard"><h2>Sicherung</h2>' + pointsHTML() + '<div class="bk-part" id="outsideBox"><h3>Außerhalb der App</h3>' + backupStatus()
     + '<div class="row"><button class="btn primary" type="button" id="exportBtn"' + (allLoaded() && has && !S.exporting ? '' : ' disabled') + '>' + icon('save') + (S.exporting ? 'Wird erstellt …' : 'Sicherung herunterladen') + '</button>'
     + (navigator.canShare ? '<button class="btn" type="button" id="shareBtn"' + (allLoaded() && has && !S.exporting ? '' : ' disabled') + '>' + icon('share') + 'Sicherung teilen …</button>' : '') + '</div>'
@@ -442,6 +442,5 @@ export async function onClick(t){
 }
 export function onChange(t){
   if (t.id === 'importFile' && t.files && t.files[0]) { const f = t.files[0]; t.value = ''; prepareFile(f); return true; }
-  if (t.id === 'themeSel') { lsSet('theme', t.value); R.applyTheme(); return true; }
   return false;
 }

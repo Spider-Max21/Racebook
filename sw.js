@@ -1,8 +1,26 @@
 /* Racebook – Service Worker: hält die App für den Offline-Betrieb bereit.
    Die Daten liegen in IndexedDB und werden hier nie angefasst. Eine neue App-Version wird zuerst
    vollständig geladen und erst aktiv, wenn die Seite es anfordert („Jetzt aktualisieren“). */
-const VERSION = 'racebook-1.18.0';
+const VERSION = 'racebook-1.18.1';
 const FILES = [
+  'css/design.css',
+  'fonts/OFL.txt',
+  'fonts/barlow-condensed-italic-800.woff2',
+  'fonts/caveat-500.woff2',
+  'fonts/caveat-700.woff2',
+  'fonts/manrope-700.woff2',
+  'fonts/manrope-800.woff2',
+  'fonts/oswald-600.woff2',
+  'fonts/source-sans-3-400.woff2',
+  'fonts/source-sans-3-600.woff2',
+  'fonts/source-sans-3-700.woff2',
+  'fonts/zilla-slab-700.woff2',
+  'images/boxengasse-quer.webp',
+  'images/perf-hoch.webp',
+  'images/perf-quer.webp',
+  'images/werkbank-quer.webp',
+  'js/design.js',
+  'js/folio.js',
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/util.js', 'js/state.js', 'js/domain.js', 'js/db.js', 'js/store.js', 'js/ops.js', 'js/ui.js',
   'js/navigation.js', 'js/preferences.js', 'js/images.js', 'js/cropper.js', 'js/zip.js', 'js/backup.js', 'js/registry.js', 'js/work.js', 'js/drafts.js',
